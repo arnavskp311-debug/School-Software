@@ -1,7 +1,7 @@
 'use client';
 
 import React, { Suspense, useEffect, useState, useMemo } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams, useRouter } from 'next/navigation';
 import {
   Bell,
   Receipt,
@@ -26,6 +26,7 @@ import confetti from 'canvas-confetti';
 const CATEGORIES = ['All', 'Starters', 'Main Course', 'Breads & Rice', 'Beverages', 'Desserts'];
 
 function MenuContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const tableParam = searchParams.get('table');
   const tableNumber = tableParam ? parseInt(tableParam, 10) || 1 : 1;
@@ -243,7 +244,10 @@ function MenuContent() {
       });
       if (res.ok) {
         setBillRequestedSuccess(true);
-        showToast('🧾 Bill requested! Server is bringing it to your table.');
+        showToast('🧾 Bill requested! Opening UPI Checkout...');
+        setTimeout(() => {
+          router.push(`/pay/${tableNumber}`);
+        }, 1000);
       }
     } catch {
       showToast('⚠️ Could not request bill. Please try again.');
@@ -426,12 +430,21 @@ function MenuContent() {
               </div>
             </div>
 
-            <button
-              onClick={() => setShowRunningBill(true)}
-              className="text-xs font-bold bg-white text-orange-700 px-2.5 py-1.5 rounded-lg shadow-sm hover:bg-orange-50 active:scale-95"
-            >
-              Running Bill
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => setShowRunningBill(true)}
+                className="text-xs font-bold bg-white text-orange-700 px-2.5 py-1.5 rounded-lg shadow-sm hover:bg-orange-50 active:scale-95"
+              >
+                Running Bill
+              </button>
+              <button
+                onClick={() => router.push(`/pay/${tableNumber}`)}
+                className="text-xs font-black bg-slate-900 text-white px-2.5 py-1.5 rounded-lg shadow-sm hover:bg-slate-800 active:scale-95 flex items-center gap-1"
+              >
+                <Receipt className="w-3 h-3 text-amber-300" />
+                <span>Pay UPI</span>
+              </button>
+            </div>
           </div>
 
           <div className="text-xs text-white/90 flex items-center justify-between pt-1 border-t border-white/20">
@@ -861,14 +874,14 @@ function MenuContent() {
 
                 <div className="pt-2">
                   <button
-                    onClick={async () => {
+                    onClick={() => {
                       setShowRunningBill(false);
-                      await handleRequestBill();
+                      router.push(`/pay/${tableNumber}`);
                     }}
-                    className="w-full py-2.5 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 active:scale-95 flex items-center justify-center gap-1.5"
+                    className="w-full py-2.5 bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white rounded-xl text-xs font-black shadow-pop active:scale-95 flex items-center justify-center gap-1.5"
                   >
                     <Receipt className="w-3.5 h-3.5" />
-                    Request Final Bill & Pay
+                    Pay Bill via UPI & Enter UTR
                   </button>
                 </div>
               </div>

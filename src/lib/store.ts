@@ -8,9 +8,12 @@ import {
   Order,
   OrderItem,
   OrderStatus,
+  PaymentSession,
+  PaymentStatus,
   RestaurantSettings,
   StaffMember,
   TableInfo,
+  UpiAccount,
 } from './types';
 import { broadcastPosEvent } from './events';
 
@@ -30,7 +33,6 @@ function getDbInstance(): Database.Database {
   }
 
   const db = new Database(DB_FILE);
-  // Enable WAL mode for high resilience against sudden power loss or reboots
   db.pragma('journal_mode = WAL');
   db.pragma('foreign_keys = ON');
 
@@ -53,12 +55,26 @@ function initSchema(db: Database.Database) {
       admin_pin TEXT NOT NULL DEFAULT '1234'
     );
 
+    CREATE TABLE IF NOT EXISTS upi_accounts (
+      id TEXT PRIMARY KEY,
+      label TEXT NOT NULL,
+      vpa TEXT NOT NULL,
+      daily_limit REAL DEFAULT 0,
+      is_default INTEGER DEFAULT 0,
+      is_active INTEGER DEFAULT 1
+    );
+
     CREATE TABLE IF NOT EXISTS tables (
       table_number INTEGER PRIMARY KEY,
       status TEXT NOT NULL DEFAULT 'available',
       waiter_called INTEGER NOT NULL DEFAULT 0,
       bill_requested INTEGER NOT NULL DEFAULT 0,
-      current_bill REAL NOT NULL DEFAULT 0
+      current_bill REAL NOT NULL DEFAULT 0,
+      payment_status TEXT NOT NULL DEFAULT 'unpaid',
+      active_utr TEXT,
+      payment_expires_at TEXT,
+      upi_vpa_used TEXT,
+      rejection_reason TEXT
     );
 
     CREATE TABLE IF NOT EXISTS menu_items (
@@ -78,6 +94,10 @@ function initSchema(db: Database.Database) {
       table_number INTEGER NOT NULL,
       cooking_instructions TEXT,
       status TEXT NOT NULL DEFAULT 'pending',
+      payment_status TEXT NOT NULL DEFAULT 'unpaid',
+      utr_number TEXT,
+      upi_vpa_used TEXT,
+      payment_expires_at TEXT,
       total_amount REAL NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -102,10 +122,44 @@ function initSchema(db: Database.Database) {
     );
   `);
 
+  // Migrate tables if existing database didn't have payment columns
+  try {
+    db.exec(`
+      ALTER TABLE tables ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'unpaid';
+      ALTER TABLE tables ADD COLUMN active_utr TEXT;
+      ALTER TABLE tables ADD COLUMN payment_expires_at TEXT;
+      ALTER TABLE tables ADD COLUMN upi_vpa_used TEXT;
+      ALTER TABLE tables ADD COLUMN rejection_reason TEXT;
+    `);
+  } catch {
+    // Columns already exist
+  }
+
+  try {
+    db.exec(`
+      ALTER TABLE orders ADD COLUMN payment_status TEXT NOT NULL DEFAULT 'unpaid';
+      ALTER TABLE orders ADD COLUMN utr_number TEXT;
+      ALTER TABLE orders ADD COLUMN upi_vpa_used TEXT;
+      ALTER TABLE orders ADD COLUMN payment_expires_at TEXT;
+    `);
+  } catch {
+    // Columns already exist
+  }
+
   // Check if initial seeding is needed
   const settingsCount = (db.prepare('SELECT COUNT(*) as count FROM restaurant_settings').get() as { count: number }).count;
   if (settingsCount === 0) {
     seedInitialData(db);
+  }
+
+  // Ensure default UPI account exists
+  const upiCount = (db.prepare('SELECT COUNT(*) as count FROM upi_accounts').get() as { count: number }).count;
+  if (upiCount === 0) {
+    db.prepare(`
+      INSERT INTO upi_accounts (id, label, vpa, daily_limit, is_default, is_active)
+      VALUES ('upi-1', 'Main Billing Counter UPI', 'hotelannpurna@upi', 100000, 1, 1),
+             ('upi-2', 'Backup Manager UPI', 'hotelannpurna.backup@upi', 50000, 0, 1)
+    `).run();
   }
 }
 
@@ -119,8 +173,8 @@ function seedInitialData(db: Database.Database) {
 
     // 2. 10 Tables
     const insertTable = db.prepare(`
-      INSERT INTO tables (table_number, status, waiter_called, bill_requested, current_bill)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO tables (table_number, status, waiter_called, bill_requested, current_bill, payment_status)
+      VALUES (?, ?, ?, ?, ?, 'unpaid')
     `);
 
     for (let t = 1; t <= 10; t++) {
@@ -135,7 +189,7 @@ function seedInitialData(db: Database.Database) {
       }
     }
 
-    // 3. Menu Items (17 Realistic Indian Dishes)
+    // 3. Menu Items
     const insertMenu = db.prepare(`
       INSERT INTO menu_items (id, name, category, price, is_veg, description, is_bestseller, in_stock, image_url)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -165,14 +219,14 @@ function seedInitialData(db: Database.Database) {
       insertMenu.run(...d);
     }
 
-    // 4. Sample Orders for Table 2 and Table 5
+    // 4. Sample Orders
     const now = new Date();
     const tenMinAgo = new Date(now.getTime() - 10 * 60 * 1000).toISOString();
     const twentyFiveMinAgo = new Date(now.getTime() - 25 * 60 * 1000).toISOString();
 
     const insertOrder = db.prepare(`
-      INSERT INTO orders (id, table_number, cooking_instructions, status, total_amount, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO orders (id, table_number, cooking_instructions, status, payment_status, total_amount, created_at, updated_at)
+      VALUES (?, ?, ?, ?, 'unpaid', ?, ?, ?)
     `);
 
     const insertOrderItem = db.prepare(`
@@ -180,13 +234,11 @@ function seedInitialData(db: Database.Database) {
       VALUES (?, ?, ?, ?, ?, ?)
     `);
 
-    // Table 2 order
     insertOrder.run('ORD-101', 2, 'Butter chicken medium spicy, please serve naans piping hot.', 'preparing', 530, tenMinAgo, tenMinAgo);
     insertOrderItem.run('ORD-101', 'dish-5', 'Old Delhi Butter Chicken', 340, 1, 0);
     insertOrderItem.run('ORD-101', 'dish-9', 'Butter Naan', 50, 2, 1);
     insertOrderItem.run('ORD-101', 'dish-14', 'Amritsari Kulhad Sweet Lassi', 90, 1, 1);
 
-    // Table 5 order
     insertOrder.run('ORD-102', 5, 'Extra green mint chutney and sliced onions with lemon.', 'served', 720, twentyFiveMinAgo, tenMinAgo);
     insertOrderItem.run('ORD-102', 'dish-1', 'Paneer Tikka', 240, 1, 1);
     insertOrderItem.run('ORD-102', 'dish-6', 'Dal Makhani Bukhara', 260, 1, 1);
@@ -206,6 +258,115 @@ function seedInitialData(db: Database.Database) {
   });
 
   seedTx();
+}
+
+// ---------------- MULTI-UPI ACCOUNTS ----------------
+export function getUpiAccounts(): UpiAccount[] {
+  const db = getDbInstance();
+  const rows = db.prepare('SELECT * FROM upi_accounts ORDER BY is_default DESC, label ASC').all() as any[];
+  return rows.map((r) => ({
+    id: r.id,
+    label: r.label,
+    vpa: r.vpa,
+    dailyLimit: r.daily_limit || 0,
+    isDefault: Boolean(r.is_default),
+    isActive: Boolean(r.is_active),
+  }));
+}
+
+export function getActiveUpiAccount(): UpiAccount {
+  const accounts = getUpiAccounts();
+  const activeDefault = accounts.find((a) => a.isActive && a.isDefault);
+  if (activeDefault) return activeDefault;
+  const anyActive = accounts.find((a) => a.isActive);
+  if (anyActive) return anyActive;
+
+  const settings = getSettings();
+  return {
+    id: 'default-fallback',
+    label: 'Default Merchant UPI',
+    vpa: settings.upiId || 'hotelannpurna@upi',
+    dailyLimit: 100000,
+    isDefault: true,
+    isActive: true,
+  };
+}
+
+export function addUpiAccount(data: { label: string; vpa: string; dailyLimit?: number; isDefault?: boolean }): UpiAccount {
+  const db = getDbInstance();
+  const id = `upi-${Date.now()}`;
+  const isDefault = data.isDefault ? 1 : 0;
+
+  const tx = db.transaction(() => {
+    if (isDefault) {
+      db.prepare('UPDATE upi_accounts SET is_default = 0').run();
+    }
+    db.prepare(`
+      INSERT INTO upi_accounts (id, label, vpa, daily_limit, is_default, is_active)
+      VALUES (?, ?, ?, ?, ?, 1)
+    `).run(id, data.label, data.vpa, data.dailyLimit || 0, isDefault);
+  });
+
+  tx();
+  const newAccount: UpiAccount = {
+    id,
+    label: data.label,
+    vpa: data.vpa,
+    dailyLimit: data.dailyLimit || 0,
+    isDefault: Boolean(isDefault),
+    isActive: true,
+  };
+  broadcastPosEvent('upi_accounts_updated', newAccount);
+  return newAccount;
+}
+
+export function updateUpiAccount(id: string, updates: Partial<UpiAccount>): UpiAccount | null {
+  const db = getDbInstance();
+  const existing = db.prepare('SELECT * FROM upi_accounts WHERE id = ?').get(id) as any;
+  if (!existing) return null;
+
+  const label = updates.label !== undefined ? updates.label : existing.label;
+  const vpa = updates.vpa !== undefined ? updates.vpa : existing.vpa;
+  const dailyLimit = updates.dailyLimit !== undefined ? updates.dailyLimit : existing.daily_limit;
+  const isActive = updates.isActive !== undefined ? (updates.isActive ? 1 : 0) : existing.is_active;
+
+  db.prepare(`
+    UPDATE upi_accounts
+    SET label = ?, vpa = ?, daily_limit = ?, is_active = ?
+    WHERE id = ?
+  `).run(label, vpa, dailyLimit, isActive, id);
+
+  const updated: UpiAccount = {
+    id,
+    label,
+    vpa,
+    dailyLimit,
+    isDefault: Boolean(existing.is_default),
+    isActive: Boolean(isActive),
+  };
+  broadcastPosEvent('upi_accounts_updated', updated);
+  return updated;
+}
+
+export function setDefaultUpiAccount(id: string): boolean {
+  const db = getDbInstance();
+  const tx = db.transaction(() => {
+    db.prepare('UPDATE upi_accounts SET is_default = 0').run();
+    db.prepare('UPDATE upi_accounts SET is_default = 1, is_active = 1 WHERE id = ?').run(id);
+  });
+  tx();
+  broadcastPosEvent('upi_accounts_updated', { id, default: true });
+  return true;
+}
+
+export function deleteUpiAccount(id: string): boolean {
+  const db = getDbInstance();
+  const res = db.prepare('DELETE FROM upi_accounts WHERE id = ?').run(id);
+  if (res.changes > 0) {
+    broadcastPosEvent('upi_accounts_updated', { id, deleted: true });
+    return true;
+  }
+  return false;
 }
 
 // ---------------- MENU OPERATIONS ----------------
@@ -343,6 +504,10 @@ export function getOrders(statusFilter?: OrderStatus, tableFilter?: number): Ord
       tableNumber: o.table_number,
       cookingInstructions: o.cooking_instructions || '',
       status: o.status as OrderStatus,
+      paymentStatus: (o.payment_status || 'unpaid') as PaymentStatus,
+      utrNumber: o.utr_number || undefined,
+      upiVpaUsed: o.upi_vpa_used || undefined,
+      paymentExpiresAt: o.payment_expires_at || undefined,
       totalAmount: o.total_amount,
       createdAt: o.created_at,
       updatedAt: o.updated_at,
@@ -369,11 +534,10 @@ export function createOrder(data: {
   const orderId = `ORD-${Math.floor(100 + Math.random() * 900)}`;
   const nowIso = new Date().toISOString();
 
-  // Execute in an atomic SQLite Transaction
   const orderTx = db.transaction(() => {
     db.prepare(`
-      INSERT INTO orders (id, table_number, cooking_instructions, status, total_amount, created_at, updated_at)
-      VALUES (?, ?, ?, 'pending', ?, ?, ?)
+      INSERT INTO orders (id, table_number, cooking_instructions, status, payment_status, total_amount, created_at, updated_at)
+      VALUES (?, ?, ?, 'pending', 'unpaid', ?, ?, ?)
     `).run(orderId, data.tableNumber, data.cookingInstructions || '', totalAmount, nowIso, nowIso);
 
     const insertItem = db.prepare(`
@@ -385,7 +549,6 @@ export function createOrder(data: {
       insertItem.run(orderId, item.menuItemId, item.name, item.price, item.quantity, item.isVeg ? 1 : 0);
     }
 
-    // Update table state
     const activeOrders = db.prepare("SELECT total_amount FROM orders WHERE table_number = ? AND status != 'paid'").all(data.tableNumber) as { total_amount: number }[];
     const currentBill = activeOrders.reduce((sum, o) => sum + o.total_amount, 0);
 
@@ -404,6 +567,7 @@ export function createOrder(data: {
     items: data.items,
     cookingInstructions: data.cookingInstructions,
     status: 'pending',
+    paymentStatus: 'unpaid',
     totalAmount,
     createdAt: nowIso,
     updatedAt: nowIso,
@@ -424,7 +588,6 @@ export function updateOrderStatus(id: string, status: OrderStatus): Order | null
 
     db.prepare('UPDATE orders SET status = ?, updated_at = ? WHERE id = ?').run(status, nowIso, id);
 
-    // Recalculate table running total
     const activeOrders = db.prepare("SELECT total_amount FROM orders WHERE table_number = ? AND status != 'paid'").all(order.table_number) as { total_amount: number }[];
     const currentBill = activeOrders.reduce((sum, o) => sum + o.total_amount, 0);
 
@@ -460,7 +623,6 @@ export function getTables(): TableInfo[] {
   const rows = db.prepare('SELECT * FROM tables ORDER BY table_number ASC').all() as any[];
 
   return rows.map((t) => {
-    // Real-time recalculation of running active bill
     const activeOrders = db.prepare("SELECT total_amount FROM orders WHERE table_number = ? AND status != 'paid'").all(t.table_number) as { total_amount: number }[];
     const currentBill = activeOrders.reduce((sum, o) => sum + o.total_amount, 0);
 
@@ -477,6 +639,10 @@ export function getTables(): TableInfo[] {
       waiterCalled: Boolean(t.waiter_called),
       billRequested: Boolean(t.bill_requested),
       currentBill,
+      paymentStatus: (t.payment_status || 'unpaid') as PaymentStatus,
+      activeUtr: t.active_utr || undefined,
+      paymentExpiresAt: t.payment_expires_at || undefined,
+      upiVpaUsed: t.upi_vpa_used || undefined,
     };
   });
 }
@@ -518,6 +684,7 @@ export function generateBillData(tableNumber: number, discountPercentage = 0): B
   const db = getDbInstance();
   const activeOrders = getTableOrders(tableNumber, false);
   const settings = getSettings();
+  const activeUpi = getActiveUpiAccount();
 
   const itemMap = new Map<string, { name: string; quantity: number; price: number; amount: number; isVeg: boolean }>();
 
@@ -549,12 +716,14 @@ export function generateBillData(tableNumber: number, discountPercentage = 0): B
   const grandTotal = taxableAmount + taxAmount;
 
   const encodedName = encodeURIComponent(settings.name);
-  const upiUri = `upi://pay?pa=${settings.upiId}&pn=${encodedName}&am=${grandTotal}&cu=INR&tn=Table_${tableNumber}_Bill`;
+  const upiUri = `upi://pay?pa=${activeUpi.vpa}&pn=${encodedName}&am=${grandTotal}&cu=INR&tn=Table_${tableNumber}_Bill`;
+
+  const tableRow = db.prepare('SELECT * FROM tables WHERE table_number = ?').get(tableNumber) as any;
 
   return {
     tableNumber,
     restaurantName: settings.name,
-    upiId: settings.upiId,
+    upiId: activeUpi.vpa,
     orders: activeOrders,
     itemsAggregated,
     subtotal,
@@ -564,6 +733,9 @@ export function generateBillData(tableNumber: number, discountPercentage = 0): B
     taxAmount,
     grandTotal,
     upiUri,
+    paymentStatus: tableRow?.payment_status || 'unpaid',
+    utrNumber: tableRow?.active_utr || undefined,
+    paymentExpiresAt: tableRow?.payment_expires_at || undefined,
   };
 }
 
@@ -572,20 +744,125 @@ export function markTablePaidAndFree(tableNumber: number): boolean {
   const nowIso = new Date().toISOString();
 
   const payTx = db.transaction(() => {
-    db.prepare("UPDATE orders SET status = 'paid', updated_at = ? WHERE table_number = ? AND status != 'paid'").run(
+    db.prepare("UPDATE orders SET status = 'paid', payment_status = 'paid', updated_at = ? WHERE table_number = ? AND status != 'paid'").run(
       nowIso,
       tableNumber
     );
 
     db.prepare(`
       UPDATE tables
-      SET status = 'available', waiter_called = 0, bill_requested = 0, current_bill = 0
+      SET status = 'available', waiter_called = 0, bill_requested = 0, current_bill = 0, payment_status = 'paid', active_utr = NULL, rejection_reason = NULL
       WHERE table_number = ?
     `).run(tableNumber);
   });
 
   payTx();
-  broadcastPosEvent('table_updated', { tableNumber, status: 'available', currentBill: 0 });
+  broadcastPosEvent('table_updated', { tableNumber, status: 'available', currentBill: 0, paymentStatus: 'paid' });
+  broadcastPosEvent('utr_approved', { tableNumber });
+  return true;
+}
+
+// ---------------- CUSTOMER PAYMENT SESSION & UTR VERIFICATION ----------------
+export function getPaymentSession(tableNumber: number): PaymentSession | null {
+  const db = getDbInstance();
+  const bill = generateBillData(tableNumber, 0);
+  if (!bill) return null;
+
+  const tableRow = db.prepare('SELECT * FROM tables WHERE table_number = ?').get(tableNumber) as any;
+  const now = new Date();
+  let expiresAt = tableRow?.payment_expires_at;
+
+  // Set 10-minute session expiry if not set or expired
+  if (!expiresAt || new Date(expiresAt).getTime() < now.getTime()) {
+    expiresAt = new Date(now.getTime() + 10 * 60 * 1000).toISOString();
+    db.prepare('UPDATE tables SET payment_expires_at = ?, upi_vpa_used = ? WHERE table_number = ?').run(
+      expiresAt,
+      bill.upiId,
+      tableNumber
+    );
+  }
+
+  return {
+    tableNumber,
+    restaurantName: bill.restaurantName,
+    activeVpa: bill.upiId,
+    paymentStatus: (tableRow?.payment_status || 'unpaid') as PaymentStatus,
+    utrNumber: tableRow?.active_utr || undefined,
+    rejectionReason: tableRow?.rejection_reason || undefined,
+    paymentExpiresAt: expiresAt,
+    itemsAggregated: bill.itemsAggregated,
+    subtotal: bill.subtotal,
+    taxAmount: bill.taxAmount,
+    discountAmount: bill.discountAmount,
+    grandTotal: bill.grandTotal,
+    upiUri: bill.upiUri,
+  };
+}
+
+export function submitUtr(tableNumber: number, utrNumber: string): { success: boolean; error?: string } {
+  const cleanUtr = utrNumber.trim();
+  if (!/^\d{12}$/.test(cleanUtr)) {
+    return { success: false, error: 'UTR must be a valid 12-digit numeric reference' };
+  }
+
+  const db = getDbInstance();
+  const table = db.prepare('SELECT * FROM tables WHERE table_number = ?').get(tableNumber) as any;
+  if (!table) return { success: false, error: 'Table not found' };
+
+  const activeOrders = db.prepare("SELECT * FROM orders WHERE table_number = ? AND status != 'paid'").all(tableNumber) as any[];
+  if (activeOrders.length === 0) {
+    return { success: false, error: 'No active orders found for this table' };
+  }
+
+  const activeVpa = getActiveUpiAccount().vpa;
+
+  const tx = db.transaction(() => {
+    db.prepare(`
+      UPDATE tables
+      SET payment_status = 'under_review', active_utr = ?, rejection_reason = NULL, upi_vpa_used = ?
+      WHERE table_number = ?
+    `).run(cleanUtr, activeVpa, tableNumber);
+
+    db.prepare(`
+      UPDATE orders
+      SET payment_status = 'under_review', utr_number = ?, upi_vpa_used = ?
+      WHERE table_number = ? AND status != 'paid'
+    `).run(cleanUtr, activeVpa, tableNumber);
+  });
+
+  tx();
+
+  broadcastPosEvent('utr_submitted', {
+    tableNumber,
+    utrNumber: cleanUtr,
+    vpa: activeVpa,
+    currentBill: table.current_bill,
+  });
+  broadcastPosEvent('table_updated', { tableNumber, paymentStatus: 'under_review', activeUtr: cleanUtr });
+
+  return { success: true };
+}
+
+export function rejectUtr(tableNumber: number, reason = 'Invalid UTR reference'): boolean {
+  const db = getDbInstance();
+  const tx = db.transaction(() => {
+    db.prepare(`
+      UPDATE tables
+      SET payment_status = 'rejected', rejection_reason = ?
+      WHERE table_number = ?
+    `).run(reason, tableNumber);
+
+    db.prepare(`
+      UPDATE orders
+      SET payment_status = 'rejected'
+      WHERE table_number = ? AND status != 'paid'
+    `).run(tableNumber);
+  });
+
+  tx();
+
+  broadcastPosEvent('utr_rejected', { tableNumber, reason });
+  broadcastPosEvent('table_updated', { tableNumber, paymentStatus: 'rejected' });
   return true;
 }
 
@@ -689,12 +966,13 @@ export function getFullBackupJson(): AppDatabase {
     menu: getMenu(),
     orders: getOrders(),
     staff: getStaff(),
+    upiAccounts: getUpiAccounts(),
   };
 }
 
 export function getSalesReportCsv(): string {
   const paidOrders = getOrders('paid');
-  const headers = ['Order ID', 'Table Number', 'Date', 'Time', 'Items Breakdown', 'Total Items', 'Subtotal (INR)', 'Status'];
+  const headers = ['Order ID', 'Table Number', 'Date', 'Time', 'Items Breakdown', 'Total Items', 'Subtotal (INR)', 'Payment Status', 'UTR Number', 'UPI VPA'];
   const rows = paidOrders.map((o) => {
     const d = new Date(o.createdAt);
     const dateStr = d.toLocaleDateString('en-IN');
@@ -710,7 +988,9 @@ export function getSalesReportCsv(): string {
       `"${itemsStr}"`,
       totalQty,
       o.totalAmount,
-      o.status.toUpperCase(),
+      (o.paymentStatus || 'PAID').toUpperCase(),
+      o.utrNumber ? `"${o.utrNumber}"` : 'N/A',
+      o.upiVpaUsed || 'hotelannpurna@upi',
     ].join(',');
   });
 

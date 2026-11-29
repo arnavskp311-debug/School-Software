@@ -36,6 +36,9 @@ import {
   Database as DbIcon,
   KeyRound,
   Copy,
+  ShieldAlert,
+  Wallet,
+  CheckCircle2,
 } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
 import {
@@ -46,6 +49,7 @@ import {
   StaffMember,
   TableInfo,
   DishCategory,
+  UpiAccount,
 } from '@/lib/types';
 
 // Audio chime synthesizer via Web Audio API (100% offline, zero audio assets needed)
@@ -107,6 +111,7 @@ export default function AdminPage() {
     address: 'Connaught Place, New Delhi',
   });
   const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [upiAccounts, setUpiAccounts] = useState<UpiAccount[]>([]);
 
   // Network Info & LAN IP
   const [networkInfo, setNetworkInfo] = useState<{
@@ -171,6 +176,22 @@ export default function AdminPage() {
   const [pinChangeError, setPinChangeError] = useState<string | null>(null);
   const [pinChangeSuccess, setPinChangeSuccess] = useState(false);
 
+  // Multi-UPI Account Management Form
+  const [showAddUpiModal, setShowAddUpiModal] = useState(false);
+  const [newUpiForm, setNewUpiForm] = useState({
+    label: '',
+    vpa: '',
+    dailyLimit: 100000,
+    isDefault: false,
+  });
+
+  // Action status message
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const showNotice = (msg: string) => {
+    setActionNotice(msg);
+    setTimeout(() => setActionNotice(null), 3500);
+  };
+
   // Check Local PIN auth
   useEffect(() => {
     const savedAuth = sessionStorage.getItem('admin_authenticated');
@@ -197,7 +218,6 @@ export default function AdminPage() {
         setPinError(true);
       }
     } catch {
-      // Fallback check
       if (pinInput === '1234') {
         setIsAuthenticated(true);
         sessionStorage.setItem('admin_authenticated', 'true');
@@ -231,11 +251,12 @@ export default function AdminPage() {
   // Data Fetching Function
   const fetchAllData = async (isInitial = false) => {
     try {
-      const [tablesRes, ordersRes, menuRes, settingsRes] = await Promise.all([
+      const [tablesRes, ordersRes, menuRes, settingsRes, upiRes] = await Promise.all([
         fetch('/api/tables'),
         fetch('/api/orders'),
         fetch('/api/menu'),
         fetch('/api/settings'),
+        fetch('/api/upi-accounts'),
       ]);
 
       if (tablesRes.ok) {
@@ -270,6 +291,10 @@ export default function AdminPage() {
           if (isInitial) setSettingsForm(json.data.settings);
         }
       }
+      if (upiRes.ok) {
+        const json = await upiRes.json();
+        if (json.success) setUpiAccounts(json.data);
+      }
     } catch (err) {
       console.error('Error fetching admin data:', err);
     }
@@ -289,10 +314,9 @@ export default function AdminPage() {
       eventSource.addEventListener('pos_event', (e: MessageEvent) => {
         try {
           const payload = JSON.parse(e.data);
-          if (payload.type === 'order_created') {
+          if (payload.type === 'order_created' || payload.type === 'utr_submitted') {
             if (!isSoundMuted) playChime();
           }
-          // Refresh data immediately on any state change
           fetchAllData(false);
         } catch (err) {
           console.error('Error parsing SSE event:', err);
@@ -300,13 +324,12 @@ export default function AdminPage() {
       });
 
       eventSource.onerror = () => {
-        // SSE error or reconnection; fallback polling keeps everything active
+        // Fallback polling keeps everything active
       };
     } catch (err) {
       console.error('SSE initialization error:', err);
     }
 
-    // 1.5-Second Lightweight Local Polling Fallback
     const interval = setInterval(() => {
       fetchAllData(false);
     }, 1500);
@@ -371,10 +394,116 @@ export default function AdminPage() {
       if (res.ok) {
         setBillModalData(null);
         setSelectedTableForBill(null);
+        showNotice(`Table #${tableNumber} marked Paid and freed!`);
         await fetchAllData(false);
       }
     } catch (err) {
       console.error('Failed to mark table paid:', err);
+    }
+  };
+
+  // UTR Review: Approve UTR
+  const handleApproveUtr = async (tableNumber: number) => {
+    try {
+      const res = await fetch(`/api/pay/${tableNumber}/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'approve' }),
+      });
+      if (res.ok) {
+        showNotice(`UTR Approved for Table #${tableNumber}! Customer receipt confirmed.`);
+        await fetchAllData(false);
+      }
+    } catch (err) {
+      console.error('Failed to approve UTR:', err);
+    }
+  };
+
+  // UTR Review: Reject UTR
+  const handleRejectUtr = async (tableNumber: number) => {
+    const reason = prompt('Enter rejection reason for customer (e.g. UTR not found on statement):', 'UTR reference not found on bank counter');
+    if (!reason) return;
+    try {
+      const res = await fetch(`/api/pay/${tableNumber}/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reject', reason }),
+      });
+      if (res.ok) {
+        showNotice(`UTR Rejected for Table #${tableNumber}. Customer requested to re-submit.`);
+        await fetchAllData(false);
+      }
+    } catch (err) {
+      console.error('Failed to reject UTR:', err);
+    }
+  };
+
+  // Multi-UPI: Create Account
+  const handleCreateUpiAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newUpiForm.label || !newUpiForm.vpa) return;
+    try {
+      const res = await fetch('/api/upi-accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newUpiForm),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setUpiAccounts((prev) => [...prev, json.data]);
+        setShowAddUpiModal(false);
+        setNewUpiForm({ label: '', vpa: '', dailyLimit: 100000, isDefault: false });
+        showNotice('New UPI Account added successfully!');
+        await fetchAllData(false);
+      }
+    } catch (err) {
+      console.error('Error adding UPI account:', err);
+    }
+  };
+
+  // Multi-UPI: Set Default
+  const handleSetDefaultUpi = async (id: string) => {
+    try {
+      const res = await fetch(`/api/upi-accounts/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'set_default' }),
+      });
+      if (res.ok) {
+        showNotice('Default UPI account updated!');
+        await fetchAllData(false);
+      }
+    } catch (err) {
+      console.error('Error setting default UPI:', err);
+    }
+  };
+
+  // Multi-UPI: Toggle Active
+  const handleToggleUpiActive = async (account: UpiAccount) => {
+    try {
+      const res = await fetch(`/api/upi-accounts/${account.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isActive: !account.isActive }),
+      });
+      if (res.ok) {
+        await fetchAllData(false);
+      }
+    } catch (err) {
+      console.error('Error toggling UPI active:', err);
+    }
+  };
+
+  // Multi-UPI: Delete Account
+  const handleDeleteUpiAccount = async (id: string) => {
+    if (!confirm('Are you sure you want to delete this UPI account?')) return;
+    try {
+      const res = await fetch(`/api/upi-accounts/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        setUpiAccounts((prev) => prev.filter((a) => a.id !== id));
+      }
+    } catch (err) {
+      console.error('Error deleting UPI account:', err);
     }
   };
 
@@ -599,7 +728,6 @@ export default function AdminPage() {
     const aov = paidOrders.length > 0 ? Math.round(totalRevenue / paidOrders.length) : 0;
     const activeTablesCount = tables.filter((t) => t.status !== 'available').length;
 
-    // Top selling leaderboard
     const dishSalesMap = new Map<string, { name: string; quantity: number; revenue: number; isVeg: boolean }>();
     orders.forEach((o) => {
       o.items.forEach((item) => {
@@ -643,6 +771,11 @@ export default function AdminPage() {
     return orders.filter((o) => o.status === 'paid');
   }, [orders, kotFilter]);
 
+  // Tables requiring UTR Review
+  const pendingUtrReviews = useMemo(() => {
+    return tables.filter((t) => t.paymentStatus === 'under_review' && t.activeUtr);
+  }, [tables]);
+
   // Filtered Menu Items in Menu Tab
   const filteredMenuAdmin = useMemo(() => {
     if (!menuSearch.trim()) return menu;
@@ -657,7 +790,6 @@ export default function AdminPage() {
   const activeWaiterCalls = tables.filter((t) => t.waiterCalled).length;
   const activeBillRequests = tables.filter((t) => t.billRequested).length;
 
-  // Active Base URL for QRs (fallback to localhost)
   const effectiveBaseUrl = (customBaseUrl || networkInfo.baseUrl || 'http://localhost:3000').replace(/\/$/, '');
 
   // PIN Gate Screen
@@ -712,6 +844,14 @@ export default function AdminPage() {
 
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col font-sans">
+      {/* Toast Notice */}
+      {actionNotice && (
+        <div className="fixed top-4 right-4 z-50 bg-slate-900 text-white text-xs font-bold py-2.5 px-4 rounded-xl shadow-2xl border border-slate-700 flex items-center gap-2 animate-in fade-in slide-in-from-top-3">
+          <Sparkles className="w-4 h-4 text-amber-400" />
+          <span>{actionNotice}</span>
+        </div>
+      )}
+
       {/* TOP HEADER BAR */}
       <header className="bg-slate-900 text-white px-6 py-3 border-b border-slate-800 flex items-center justify-between sticky top-0 z-40 shadow-md">
         <div className="flex items-center gap-4">
@@ -737,6 +877,14 @@ export default function AdminPage() {
 
         {/* Real-time Indicator Pills & Sound Toggle */}
         <div className="flex items-center gap-3">
+          {/* UTR Review Notification Badge */}
+          {pendingUtrReviews.length > 0 && (
+            <div className="flex items-center gap-1.5 bg-amber-500/20 text-amber-300 border border-amber-500/40 px-3 py-1 rounded-xl text-xs font-bold animate-pulse">
+              <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
+              <span>{pendingUtrReviews.length} UTR Review{pendingUtrReviews.length > 1 ? 's' : ''}</span>
+            </div>
+          )}
+
           {activeWaiterCalls > 0 && (
             <div className="flex items-center gap-1.5 bg-rose-500/20 text-rose-300 border border-rose-500/40 px-3 py-1 rounded-xl text-xs font-bold animate-pulse">
               <Bell className="w-3.5 h-3.5 text-rose-400" />
@@ -802,9 +950,13 @@ export default function AdminPage() {
                 <LayoutDashboard className="w-4 h-4" />
                 <span>Tables (10-Grid)</span>
               </div>
-              {activeWaiterCalls > 0 && (
+              {pendingUtrReviews.length > 0 ? (
+                <span className="bg-amber-400 text-slate-900 font-black px-1.5 py-0.5 rounded-full text-[10px] animate-pulse">
+                  UTR
+                </span>
+              ) : activeWaiterCalls > 0 ? (
                 <span className="w-2 h-2 rounded-full bg-rose-400 animate-ping"></span>
-              )}
+              ) : null}
             </button>
 
             <button
@@ -871,35 +1023,93 @@ export default function AdminPage() {
               }`}
             >
               <Settings className="w-4 h-4" />
-              <span>Operations & Backup</span>
+              <span>Operations & UPI</span>
             </button>
           </nav>
 
           {/* Quick Offline Actions / LAN Tester */}
           <div className="p-3 border-t border-slate-800 bg-slate-950/40 space-y-2">
             <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-              Wi-Fi LAN Menu Link
+              Wi-Fi Customer Checkout
             </p>
             <div className="p-2 rounded-xl bg-slate-800/80 border border-slate-700 text-slate-300">
-              <p className="text-[10px] text-slate-400 font-medium">Customer Mobile URL:</p>
+              <p className="text-[10px] text-slate-400 font-medium">Table 2 UPI Checkout URL:</p>
               <p className="text-xs font-mono font-bold text-orange-400 truncate mt-0.5">
-                {effectiveBaseUrl}/menu?table=1
+                {effectiveBaseUrl}/pay/2
               </p>
             </div>
             <a
-              href={`${effectiveBaseUrl}/menu?table=1`}
+              href={`${effectiveBaseUrl}/pay/2`}
               target="_blank"
               rel="noreferrer"
               className="flex items-center justify-between text-xs text-orange-400 hover:text-orange-300 font-bold bg-orange-500/10 border border-orange-500/20 px-3 py-2 rounded-xl"
             >
-              <span>Test Table 1 in Browser</span>
+              <span>Test /pay/2 Checkout</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </a>
           </div>
         </aside>
 
         {/* RIGHT CONTENT WORKSPACE */}
-        <main className="flex-1 overflow-y-auto p-6">
+        <main className="flex-1 overflow-y-auto p-6 space-y-6">
+          {/* UTR VERIFICATION QUEUE BANNER */}
+          {pendingUtrReviews.length > 0 && (
+            <div className="bg-gradient-to-r from-amber-500 to-orange-600 text-white p-4 rounded-3xl shadow-lg border border-amber-400 space-y-3 animate-in fade-in duration-200">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <ShieldAlert className="w-5 h-5 text-amber-200 animate-bounce" />
+                  <h3 className="font-black text-sm">
+                    {pendingUtrReviews.length} Customer Payment{pendingUtrReviews.length > 1 ? 's' : ''} Awaiting UTR Verification
+                  </h3>
+                </div>
+                <span className="text-[10px] bg-white text-orange-700 font-black px-2.5 py-0.5 rounded-full uppercase">
+                  Action Required
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
+                {pendingUtrReviews.map((tbl) => (
+                  <div
+                    key={tbl.tableNumber}
+                    className="bg-white text-slate-900 rounded-2xl p-3 shadow-md border border-amber-200 flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="flex justify-between items-center mb-1">
+                        <span className="text-xs font-black bg-orange-100 text-orange-800 px-2 py-0.5 rounded-md">
+                          TABLE #{tbl.tableNumber}
+                        </span>
+                        <span className="text-sm font-black text-slate-900">₹{tbl.currentBill}</span>
+                      </div>
+
+                      <div className="bg-slate-50 p-2 rounded-xl border border-slate-200 mt-2">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase">12-Digit UTR:</span>
+                        <p className="font-mono font-black text-sm text-slate-900 tracking-wider">
+                          {tbl.activeUtr}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 mt-3 pt-2 border-t border-slate-100">
+                      <button
+                        onClick={() => handleRejectUtr(tbl.tableNumber)}
+                        className="py-1.5 px-3 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs rounded-xl border border-rose-200 transition-all"
+                      >
+                        Reject
+                      </button>
+                      <button
+                        onClick={() => handleApproveUtr(tbl.tableNumber)}
+                        className="flex-1 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-1"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Approve & Mark Paid</span>
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* TAB 1: TABLES GRID */}
           {activeTab === 'tables' && (
             <div className="space-y-6">
@@ -919,6 +1129,9 @@ export default function AdminPage() {
                   <span className="flex items-center gap-1.5 text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200">
                     <span className="w-2 h-2 rounded-full bg-blue-500"></span> Occupied
                   </span>
+                  <span className="flex items-center gap-1.5 text-amber-700 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-300">
+                    <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span> UTR Submitted
+                  </span>
                   <span className="flex items-center gap-1.5 text-purple-700 bg-purple-50 px-2.5 py-1 rounded-lg border border-purple-200">
                     <span className="w-2 h-2 rounded-full bg-purple-500"></span> Bill Requested
                   </span>
@@ -937,11 +1150,15 @@ export default function AdminPage() {
                   const isOccupied = tableOrders.length > 0 || table.status === 'occupied';
                   const isBillReq = table.billRequested;
                   const isWaiterAlert = table.waiterCalled;
+                  const isUtrReview = table.paymentStatus === 'under_review' && table.activeUtr;
 
                   let cardBorder = 'border-slate-200 hover:border-orange-300';
                   let headerBg = 'bg-slate-50 text-slate-700';
 
-                  if (isWaiterAlert) {
+                  if (isUtrReview) {
+                    cardBorder = 'border-amber-400 ring-2 ring-amber-400/50 bg-amber-50/20';
+                    headerBg = 'bg-amber-500 text-slate-900 font-black animate-pulse';
+                  } else if (isWaiterAlert) {
                     cardBorder = 'border-rose-400 ring-2 ring-rose-400/30';
                     headerBg = 'bg-rose-500 text-white';
                   } else if (isBillReq) {
@@ -983,7 +1200,9 @@ export default function AdminPage() {
                           <p className="text-xs font-bold text-slate-500">
                             Status:{' '}
                             <span className="font-black text-slate-800">
-                              {isWaiterAlert
+                              {isUtrReview
+                                ? 'UTR Submitted'
+                                : isWaiterAlert
                                 ? 'Waiter Called'
                                 : isBillReq
                                 ? 'Bill Requested'
@@ -992,6 +1211,12 @@ export default function AdminPage() {
                                 : 'Available'}
                             </span>
                           </p>
+
+                          {isUtrReview && (
+                            <div className="p-1.5 bg-amber-100 rounded-lg text-[10px] font-mono font-bold text-amber-900 truncate">
+                              UTR: {table.activeUtr}
+                            </div>
+                          )}
 
                           {isOccupied ? (
                             <div>
@@ -1008,8 +1233,19 @@ export default function AdminPage() {
                         </div>
                       </div>
 
-                      <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
-                        {isOccupied ? (
+                      <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-1.5">
+                        {isUtrReview ? (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleApproveUtr(table.tableNumber);
+                            }}
+                            className="w-full py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center justify-center gap-1"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Verify UTR</span>
+                          </button>
+                        ) : isOccupied ? (
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
@@ -1422,7 +1658,6 @@ export default function AdminPage() {
                   </button>
                 </div>
 
-                {/* Editable Base URL Box */}
                 <div className="bg-white/10 backdrop-blur-sm border border-white/20 rounded-2xl p-3 flex flex-col sm:flex-row items-center gap-3">
                   <span className="text-xs font-bold whitespace-nowrap text-white/90">
                     Server IP / Base URL for Standees:
@@ -1441,10 +1676,6 @@ export default function AdminPage() {
                     Reset to Detected LAN IP
                   </button>
                 </div>
-
-                <p className="text-[11px] text-white/80">
-                  💡 <strong>Tip for Restaurant Owner:</strong> Customer phones connected to your restaurant's Wi-Fi will open the menu from this address. Make sure Port 3000 is allowed in your Windows Firewall.
-                </p>
               </div>
 
               {/* Grid of Standee Cards */}
@@ -1652,14 +1883,97 @@ export default function AdminPage() {
             </div>
           )}
 
-          {/* TAB 6: OPERATIONS, OFFLINE BACKUP & STAFF */}
+          {/* TAB 6: OPERATIONS, MULTI-UPI, OFFLINE BACKUP & STAFF */}
           {activeTab === 'settings' && (
             <div className="space-y-6 max-w-4xl">
               <div>
-                <h2 className="text-xl font-black text-slate-900">Restaurant Operations & Data Management</h2>
+                <h2 className="text-xl font-black text-slate-900">Restaurant Operations & Payment Setup</h2>
                 <p className="text-xs text-slate-500">
-                  Offline SQLite database backup, Excel/Tally sales export, PIN security, and restaurant configuration
+                  Manage multiple UPI accounts, offline SQLite backup, sales export, and staff duty
                 </p>
+              </div>
+
+              {/* MULTI-UPI ACCOUNTS MANAGEMENT CARD */}
+              <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-card space-y-4">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                      <Wallet className="w-4 h-4 text-orange-600" /> Multi-UPI Accounts & Rotation
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Configure multiple UPI VPAs for counter or backup. Customers receive the active default VPA on checkout.
+                    </p>
+                  </div>
+
+                  <button
+                    onClick={() => setShowAddUpiModal(true)}
+                    className="py-1.5 px-3 bg-orange-600 hover:bg-orange-700 text-white font-extrabold text-xs rounded-xl shadow-pop flex items-center gap-1.5 transition-all"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add New UPI ID</span>
+                  </button>
+                </div>
+
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden">
+                  {upiAccounts.map((account) => (
+                    <div key={account.id} className="p-3.5 flex items-center justify-between hover:bg-slate-50/70 transition-colors">
+                      <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-xl bg-orange-50 border border-orange-200 text-orange-600 flex items-center justify-center">
+                          <Wallet className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-extrabold text-xs text-slate-900">{account.label}</span>
+                            {account.isDefault && (
+                              <span className="text-[10px] bg-emerald-100 text-emerald-800 font-black px-2 py-0.5 rounded-full border border-emerald-300">
+                                Primary Default
+                              </span>
+                            )}
+                            {!account.isActive && (
+                              <span className="text-[10px] bg-slate-100 text-slate-500 font-bold px-2 py-0.5 rounded-full">
+                                Inactive
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs font-mono font-bold text-orange-600 mt-0.5">{account.vpa}</p>
+                          {account.dailyLimit > 0 && (
+                            <p className="text-[10px] text-slate-400">Daily Limit: ₹{account.dailyLimit.toLocaleString('en-IN')}</p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {!account.isDefault && account.isActive && (
+                          <button
+                            onClick={() => handleSetDefaultUpi(account.id)}
+                            className="text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded-xl transition-all"
+                          >
+                            Set Default
+                          </button>
+                        )}
+
+                        <button
+                          onClick={() => handleToggleUpiActive(account)}
+                          className={`text-xs font-bold px-2.5 py-1 rounded-xl border transition-all ${
+                            account.isActive
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                              : 'bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200'
+                          }`}
+                        >
+                          {account.isActive ? 'Active' : 'Disabled'}
+                        </button>
+
+                        <button
+                          onClick={() => handleDeleteUpiAccount(account.id)}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                          title="Delete account"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
 
               {/* OFFLINE DATA EXPORT & BACKUP CARD */}
@@ -1703,7 +2017,7 @@ export default function AdminPage() {
               <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-card">
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
-                    <Settings className="w-4 h-4 text-orange-600" /> Restaurant Details & Payment Configuration
+                    <Settings className="w-4 h-4 text-orange-600" /> Restaurant Profile & Security
                   </h3>
 
                   <button
@@ -1733,7 +2047,7 @@ export default function AdminPage() {
 
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
-                        Merchant UPI ID (for QR payment)
+                        Default Counter UPI ID (Fallback)
                       </label>
                       <input
                         type="text"
@@ -1972,6 +2286,90 @@ export default function AdminPage() {
                 <Check className="w-4 h-4" /> Mark Paid & Free Table
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ADD UPI ACCOUNT MODAL */}
+      {showAddUpiModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+          <div className="w-full max-w-sm bg-white rounded-3xl p-6 shadow-2xl animate-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between border-b pb-3 mb-4">
+              <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
+                <Wallet className="w-4 h-4 text-orange-600" /> Add New UPI Account
+              </h3>
+              <button
+                onClick={() => setShowAddUpiModal(false)}
+                className="w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateUpiAccount} className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Account Label</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Counter 2 UPI or GPay Business"
+                  value={newUpiForm.label}
+                  onChange={(e) => setNewUpiForm({ ...newUpiForm, label: e.target.value })}
+                  className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl p-2.5 focus:outline-none focus:ring-2 focus:ring-orange-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">UPI VPA Address</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="merchant@okhdfcbank"
+                  value={newUpiForm.vpa}
+                  onChange={(e) => setNewUpiForm({ ...newUpiForm, vpa: e.target.value })}
+                  className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl p-2.5 focus:outline-none focus:ring-2 focus:ring-orange-500 font-mono font-bold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Daily Limit (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={newUpiForm.dailyLimit}
+                  onChange={(e) => setNewUpiForm({ ...newUpiForm, dailyLimit: Number(e.target.value) })}
+                  className="w-full text-xs bg-slate-50 border border-slate-200 rounded-xl p-2.5 focus:outline-none focus:ring-2 focus:ring-orange-500"
+                />
+              </div>
+
+              <div className="pt-1">
+                <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newUpiForm.isDefault}
+                    onChange={(e) => setNewUpiForm({ ...newUpiForm, isDefault: e.target.checked })}
+                    className="rounded text-orange-600 focus:ring-orange-500"
+                  />
+                  <span>Set as Default Primary UPI</span>
+                </label>
+              </div>
+
+              <div className="pt-3 border-t flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddUpiModal(false)}
+                  className="py-2 px-3 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="py-2 px-4 rounded-xl text-xs font-black text-white bg-orange-600 hover:bg-orange-700 shadow-pop"
+                >
+                  Save Account
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

@@ -23,6 +23,7 @@ export interface OrderItem {
 }
 
 export type OrderStatus = 'pending' | 'preparing' | 'served' | 'paid';
+export type PaymentStatus = 'unpaid' | 'under_review' | 'paid' | 'rejected';
 
 export interface Order {
   id: string;
@@ -30,6 +31,10 @@ export interface Order {
   items: OrderItem[];
   cookingInstructions?: string;
   status: OrderStatus;
+  paymentStatus?: PaymentStatus;
+  utrNumber?: string;
+  upiVpaUsed?: string;
+  paymentExpiresAt?: string;
   totalAmount: number;
   createdAt: string;
   updatedAt: string;
@@ -43,6 +48,10 @@ export interface TableInfo {
   waiterCalled: boolean;
   billRequested: boolean;
   currentBill?: number;
+  paymentStatus?: PaymentStatus;
+  activeUtr?: string;
+  paymentExpiresAt?: string;
+  upiVpaUsed?: string;
 }
 
 export type StaffRole = 'Manager' | 'Chef' | 'Waiter';
@@ -64,6 +73,15 @@ export interface RestaurantSettings {
   hasAdminPin?: boolean;
 }
 
+export interface UpiAccount {
+  id: string;
+  label: string;
+  vpa: string;
+  dailyLimit: number;
+  isDefault: boolean;
+  isActive: boolean;
+}
+
 export interface BillCalculation {
   tableNumber: number;
   restaurantName: string;
@@ -77,6 +95,25 @@ export interface BillCalculation {
   taxAmount: number;
   grandTotal: number;
   upiUri: string;
+  paymentStatus?: PaymentStatus;
+  utrNumber?: string;
+  paymentExpiresAt?: string;
+}
+
+export interface PaymentSession {
+  tableNumber: number;
+  restaurantName: string;
+  activeVpa: string;
+  paymentStatus: PaymentStatus;
+  utrNumber?: string;
+  rejectionReason?: string;
+  paymentExpiresAt: string;
+  itemsAggregated: { name: string; quantity: number; price: number; amount: number; isVeg: boolean }[];
+  subtotal: number;
+  taxAmount: number;
+  discountAmount: number;
+  grandTotal: number;
+  upiUri: string;
 }
 
 export interface AppDatabase {
@@ -85,4 +122,5 @@ export interface AppDatabase {
   menu: MenuItem[];
   orders: Order[];
   staff: StaffMember[];
+  upiAccounts: UpiAccount[];
 }
