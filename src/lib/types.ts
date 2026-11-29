@@ -13,6 +13,8 @@ export interface MenuItem {
 }
 
 export interface OrderItem {
+  id?: number;
+  orderId?: string;
   menuItemId: string;
   name: string;
   price: number;
@@ -58,6 +60,23 @@ export interface RestaurantSettings {
   upiId: string;
   gstPercentage: number;
   address: string;
+  adminPin?: string;
+  hasAdminPin?: boolean;
+}
+
+export interface BillCalculation {
+  tableNumber: number;
+  restaurantName: string;
+  upiId: string;
+  orders: Order[];
+  itemsAggregated: { name: string; quantity: number; price: number; amount: number; isVeg: boolean }[];
+  subtotal: number;
+  discountPercentage: number;
+  discountAmount: number;
+  taxPercentage: number;
+  taxAmount: number;
+  grandTotal: number;
+  upiUri: string;
 }
 
 export interface AppDatabase {

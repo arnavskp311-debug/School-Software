@@ -111,8 +111,18 @@ function MenuContent() {
     fetchData();
   }, [tableNumber]);
 
-  // Poll active orders & table status every 3 seconds
+  // Real-Time Offline Sync via Server-Sent Events (SSE) with 1.5-second polling fallback
   useEffect(() => {
+    let eventSource: EventSource | null = null;
+    try {
+      eventSource = new EventSource('/api/events');
+      eventSource.addEventListener('pos_event', () => {
+        fetchData();
+      });
+    } catch {
+      // ignore
+    }
+
     const interval = setInterval(async () => {
       try {
         const [ordersRes, tableRes] = await Promise.all([
@@ -138,9 +148,12 @@ function MenuContent() {
       } catch (err) {
         console.error('Polling error:', err);
       }
-    }, 3000);
+    }, 1500);
 
-    return () => clearInterval(interval);
+    return () => {
+      if (eventSource) eventSource.close();
+      clearInterval(interval);
+    };
   }, [tableNumber]);
 
   // Filtered Menu Items

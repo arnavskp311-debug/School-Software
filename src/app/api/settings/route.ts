@@ -6,13 +6,20 @@ import {
   addStaff,
   toggleStaffDuty,
   deleteStaff,
+  verifyAdminPin,
 } from '@/lib/store';
 
 export async function GET() {
   try {
     const settings = getSettings();
     const staff = getStaff();
-    return NextResponse.json({ success: true, data: { settings, staff } });
+    // Do not leak raw pin to client in standard GET
+    const safeSettings = {
+      ...settings,
+      hasAdminPin: Boolean(settings.adminPin),
+      adminPin: undefined,
+    };
+    return NextResponse.json({ success: true, data: { settings: safeSettings, staff } });
   } catch (error) {
     console.error('Error fetching settings & staff:', error);
     return NextResponse.json(
@@ -25,16 +32,23 @@ export async function GET() {
 export async function PATCH(req: NextRequest) {
   try {
     const body = await req.json();
-    const { name, upiId, gstPercentage, address } = body;
+    const { name, upiId, gstPercentage, address, adminPin } = body;
 
     const updated = updateSettings({
       ...(name !== undefined && { name }),
       ...(upiId !== undefined && { upiId }),
       ...(gstPercentage !== undefined && { gstPercentage: Number(gstPercentage) }),
       ...(address !== undefined && { address }),
+      ...(adminPin !== undefined && adminPin.trim() && { adminPin: adminPin.trim() }),
     });
 
-    return NextResponse.json({ success: true, data: updated });
+    const safeSettings = {
+      ...updated,
+      hasAdminPin: true,
+      adminPin: undefined,
+    };
+
+    return NextResponse.json({ success: true, data: safeSettings });
   } catch (error) {
     console.error('Error updating settings:', error);
     return NextResponse.json(
@@ -48,6 +62,24 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
     const { action } = body;
+
+    if (action === 'verify_pin') {
+      const { pin } = body;
+      const isValid = verifyAdminPin(String(pin || ''));
+      return NextResponse.json({ success: isValid });
+    }
+
+    if (action === 'update_pin') {
+      const { currentPin, newPin } = body;
+      if (!verifyAdminPin(String(currentPin || ''))) {
+        return NextResponse.json({ success: false, error: 'Current PIN is incorrect' }, { status: 401 });
+      }
+      if (!newPin || String(newPin).length !== 4) {
+        return NextResponse.json({ success: false, error: 'New PIN must be exactly 4 digits' }, { status: 400 });
+      }
+      updateSettings({ adminPin: String(newPin) });
+      return NextResponse.json({ success: true, message: 'PIN updated successfully' });
+    }
 
     if (action === 'toggle_duty') {
       const { id } = body;
@@ -78,11 +110,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: deleted, message: deleted ? 'Deleted' : 'Not found' });
     }
 
-    return NextResponse.json({ success: false, error: 'Invalid staff action' }, { status: 400 });
+    return NextResponse.json({ success: false, error: 'Invalid operation' }, { status: 400 });
   } catch (error) {
-    console.error('Error handling staff operation:', error);
+    console.error('Error handling settings/staff operation:', error);
     return NextResponse.json(
-      { success: false, error: 'Failed to handle staff operation' },
+      { success: false, error: 'Failed to handle operation' },
       { status: 500 }
     );
   }

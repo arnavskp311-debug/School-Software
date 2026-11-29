@@ -1,7 +1,9 @@
 import fs from 'fs';
 import path from 'path';
+import Database from 'better-sqlite3';
 import {
   AppDatabase,
+  BillCalculation,
   MenuItem,
   Order,
   OrderItem,
@@ -10,375 +12,351 @@ import {
   StaffMember,
   TableInfo,
 } from './types';
+import { broadcastPosEvent } from './events';
 
 const DB_DIR = path.join(process.cwd(), 'data');
-const DB_FILE = path.join(DB_DIR, 'db.json');
+const DB_FILE = path.join(DB_DIR, 'restaurant.db');
 
-const INITIAL_SETTINGS: RestaurantSettings = {
-  name: 'Hotel Annpurna',
-  upiId: 'hotelannpurna@upi',
-  gstPercentage: 5,
-  address: 'Block M-14, Outer Circle, Connaught Place, New Delhi - 110001',
-};
+// Global database instance singleton
+const globalForDb = globalThis as unknown as { sqliteDbInstance?: Database.Database };
 
-const INITIAL_MENU: MenuItem[] = [
-  // Starters
-  {
-    id: 'dish-1',
-    name: 'Paneer Tikka',
-    category: 'Starters',
-    price: 240,
-    isVeg: true,
-    description: 'Fresh cottage cheese cubes marinated in spiced hung yogurt, carom seeds & char-grilled in tandoor.',
-    isBestseller: true,
-    inStock: true,
-    imageUrl: 'https://images.unsplash.com/photo-1599488615731-7e5c2823ff28?w=500&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'dish-2',
-    name: 'Crispy Corn Salt & Pepper',
-    category: 'Starters',
-    price: 180,
-    isVeg: true,
-    description: 'Crunchy golden sweet corn tossed with freshly cracked black pepper, bell peppers, and scallions.',
-    isBestseller: false,
-    inStock: true,
-    imageUrl: 'https://images.unsplash.com/photo-1541592106381-b31e9677c0e5?w=500&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'dish-3',
-    name: 'Tandoori Chicken Tikka',
-    category: 'Starters',
-    price: 290,
-    isVeg: false,
-    description: 'Tender boneless chicken thigh chunks steeped in mustard oil, Kashmiri chilli, and roasted spices.',
-    isBestseller: true,
-    inStock: true,
-    imageUrl: 'https://images.unsplash.com/photo-1610057099443-fde8c4d50f91?w=500&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'dish-4',
-    name: 'Dahi Ke Sholay',
-    category: 'Starters',
-    price: 220,
-    isVeg: true,
-    description: 'Silky spiced hung curd filling with crushed dry fruits encased in a crispy fried bread pouch.',
-    isBestseller: false,
-    inStock: true,
-    imageUrl: 'https://images.unsplash.com/photo-1565557623262-b51c2513a641?w=500&auto=format&fit=crop&q=80',
-  },
+function getDbInstance(): Database.Database {
+  if (globalForDb.sqliteDbInstance) {
+    return globalForDb.sqliteDbInstance;
+  }
 
-  // Main Course
-  {
-    id: 'dish-5',
-    name: 'Old Delhi Butter Chicken',
-    category: 'Main Course',
-    price: 340,
-    isVeg: false,
-    description: 'Clay-oven charred succulent chicken simmered in a slow-simmered silky tomato, cashew & white butter makhani gravy.',
-    isBestseller: true,
-    inStock: true,
-    imageUrl: 'https://images.unsplash.com/photo-1603894584373-5ac82b2ae398?w=500&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'dish-6',
-    name: 'Dal Makhani Bukhara',
-    category: 'Main Course',
-    price: 260,
-    isVeg: true,
-    description: 'Whole black lentils slow-simmered for 24 hours on gentle charcoal heat with fresh tomato puree and creamy churned butter.',
-    isBestseller: true,
-    inStock: true,
-    imageUrl: 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=500&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'dish-7',
-    name: 'Paneer Lababdar',
-    category: 'Main Course',
-    price: 280,
-    isVeg: true,
-    description: 'Melt-in-mouth cottage cheese cooked in a rich onion-tomato gravy laced with crushed paneer & kasuri methi.',
-    isBestseller: false,
-    inStock: true,
-    imageUrl: 'https://images.unsplash.com/photo-1589301760014-d929f3979dbc?w=500&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'dish-8',
-    name: 'Kadhai Murg Masala',
-    category: 'Main Course',
-    price: 330,
-    isVeg: false,
-    description: 'Succulent chicken tossed in an iron wok with coarsely pounded coriander, whole red chillies, and crisp bell peppers.',
-    isBestseller: false,
-    inStock: true,
-    imageUrl: 'https://images.unsplash.com/photo-1626777552726-4a6b54c97e46?w=500&auto=format&fit=crop&q=80',
-  },
-
-  // Breads & Rice
-  {
-    id: 'dish-9',
-    name: 'Butter Naan',
-    category: 'Breads & Rice',
-    price: 50,
-    isVeg: true,
-    description: 'Fluffy tandoor-baked leavened bread generously glazed with creamy Amul salted butter.',
-    isBestseller: true,
-    inStock: true,
-    imageUrl: 'https://images.unsplash.com/photo-1626074353765-517a681e40be?w=500&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'dish-10',
-    name: 'Garlic Chur Chur Naan',
-    category: 'Breads & Rice',
-    price: 70,
-    isVeg: true,
-    description: 'Crisp layered naan infused with chopped roasted garlic, coriander leaves, and sea salt.',
-    isBestseller: true,
-    inStock: true,
-    imageUrl: 'https://images.unsplash.com/photo-1596797038530-2c107229654b?w=500&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'dish-11',
-    name: 'Tandoori Roti',
-    category: 'Breads & Rice',
-    price: 30,
-    isVeg: true,
-    description: 'Traditional crisp stone-ground whole wheat flatbread roasted inside our clay tandoor.',
-    isBestseller: false,
-    inStock: true,
-    imageUrl: 'https://images.unsplash.com/photo-1617692855027-33b14f061079?w=500&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'dish-12',
-    name: 'Shahi Jeera Rice',
-    category: 'Breads & Rice',
-    price: 150,
-    isVeg: true,
-    description: 'Aromatic aged long-grain basmati rice tempered with roasted cumin seeds and desi cow ghee.',
-    isBestseller: false,
-    inStock: true,
-    imageUrl: 'https://images.unsplash.com/photo-1539136788836-5699e78bfc75?w=500&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'dish-13',
-    name: 'Dum Pukht Chicken Biryani',
-    category: 'Breads & Rice',
-    price: 360,
-    isVeg: false,
-    description: 'Slow-dum cooked long grain basmati rice layered with marinated chicken, brown onions, mint, and saffron.',
-    isBestseller: true,
-    inStock: true,
-    imageUrl: 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=500&auto=format&fit=crop&q=80',
-  },
-
-  // Beverages
-  {
-    id: 'dish-14',
-    name: 'Amritsari Kulhad Sweet Lassi',
-    category: 'Beverages',
-    price: 90,
-    isVeg: true,
-    description: 'Traditional thick churned sweet yogurt topped with malai, crushed green cardamom, and slivered pistachios.',
-    isBestseller: true,
-    inStock: true,
-    imageUrl: 'https://images.unsplash.com/photo-1553530666-ba11a7da3888?w=500&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'dish-15',
-    name: 'Shikanji Fresh Lime Soda',
-    category: 'Beverages',
-    price: 60,
-    isVeg: true,
-    description: 'Refreshing sparkling soda with fresh squeezed Key lime juice, roasted cumin rock salt, and mint.',
-    isBestseller: false,
-    inStock: true,
-    imageUrl: 'https://images.unsplash.com/photo-1513558161293-cdaf765ed2fd?w=500&auto=format&fit=crop&q=80',
-  },
-
-  // Desserts
-  {
-    id: 'dish-16',
-    name: 'Hot Gulab Jamun (2 Pcs)',
-    category: 'Desserts',
-    price: 80,
-    isVeg: true,
-    description: 'Golden fried reduced milk mawa dumplings soaked in aromatic cardamom and saffron sugar syrup.',
-    isBestseller: true,
-    inStock: true,
-    imageUrl: 'https://images.unsplash.com/photo-1541832676-9b763b0239ab?w=500&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'dish-17',
-    name: 'Kesar Pista Rasmalai (2 Pcs)',
-    category: 'Desserts',
-    price: 110,
-    isVeg: true,
-    description: 'Soft cottage cheese dumplings poached in sweet cardamom rabri infused with saffron and pistachios.',
-    isBestseller: true,
-    inStock: true,
-    imageUrl: 'https://images.unsplash.com/photo-1589301760014-d929f3979dbc?w=500&auto=format&fit=crop&q=80',
-  },
-];
-
-const INITIAL_TABLES: TableInfo[] = [
-  { tableNumber: 1, status: 'available', waiterCalled: false, billRequested: false },
-  { tableNumber: 2, status: 'occupied', waiterCalled: false, billRequested: false, currentBill: 530 },
-  { tableNumber: 3, status: 'available', waiterCalled: false, billRequested: false },
-  { tableNumber: 4, status: 'available', waiterCalled: false, billRequested: false },
-  { tableNumber: 5, status: 'bill_requested', waiterCalled: false, billRequested: true, currentBill: 720 },
-  { tableNumber: 6, status: 'available', waiterCalled: false, billRequested: false },
-  { tableNumber: 7, status: 'available', waiterCalled: true, billRequested: false },
-  { tableNumber: 8, status: 'available', waiterCalled: false, billRequested: false },
-  { tableNumber: 9, status: 'available', waiterCalled: false, billRequested: false },
-  { tableNumber: 10, status: 'available', waiterCalled: false, billRequested: false },
-];
-
-const now = new Date();
-const tenMinutesAgo = new Date(now.getTime() - 10 * 60 * 1000).toISOString();
-const twentyFiveMinutesAgo = new Date(now.getTime() - 25 * 60 * 1000).toISOString();
-
-const INITIAL_ORDERS: Order[] = [
-  {
-    id: 'ORD-101',
-    tableNumber: 2,
-    status: 'preparing',
-    totalAmount: 530,
-    cookingInstructions: 'Butter chicken medium spicy, please serve naans piping hot.',
-    createdAt: tenMinutesAgo,
-    updatedAt: tenMinutesAgo,
-    items: [
-      { menuItemId: 'dish-5', name: 'Old Delhi Butter Chicken', price: 340, quantity: 1, isVeg: false },
-      { menuItemId: 'dish-9', name: 'Butter Naan', price: 50, quantity: 2, isVeg: true },
-      { menuItemId: 'dish-14', name: 'Amritsari Kulhad Sweet Lassi', price: 90, quantity: 1, isVeg: true },
-    ],
-  },
-  {
-    id: 'ORD-102',
-    tableNumber: 5,
-    status: 'served',
-    totalAmount: 720,
-    cookingInstructions: 'Extra green mint chutney and sliced onions with lemon.',
-    createdAt: twentyFiveMinutesAgo,
-    updatedAt: tenMinutesAgo,
-    items: [
-      { menuItemId: 'dish-1', name: 'Paneer Tikka', price: 240, quantity: 1, isVeg: true },
-      { menuItemId: 'dish-6', name: 'Dal Makhani Bukhara', price: 260, quantity: 1, isVeg: true },
-      { menuItemId: 'dish-10', name: 'Garlic Chur Chur Naan', price: 70, quantity: 2, isVeg: true },
-      { menuItemId: 'dish-16', name: 'Hot Gulab Jamun (2 Pcs)', price: 80, quantity: 1, isVeg: true },
-    ],
-  },
-];
-
-const INITIAL_STAFF: StaffMember[] = [
-  { id: 'st-1', name: 'Rajesh Sharma', role: 'Manager', phone: '+91 98101 23456', isOnDuty: true },
-  { id: 'st-2', name: 'Chef Vikram Rawat', role: 'Chef', phone: '+91 98712 34567', isOnDuty: true },
-  { id: 'st-3', name: 'Amit Kumar', role: 'Waiter', phone: '+91 98993 45678', isOnDuty: true },
-  { id: 'st-4', name: 'Sunil Verma', role: 'Waiter', phone: '+91 98114 56789', isOnDuty: false },
-];
-
-function ensureDbExists(): AppDatabase {
   if (!fs.existsSync(DB_DIR)) {
     fs.mkdirSync(DB_DIR, { recursive: true });
   }
 
-  if (!fs.existsSync(DB_FILE)) {
-    const initialDb: AppDatabase = {
-      settings: INITIAL_SETTINGS,
-      tables: INITIAL_TABLES,
-      menu: INITIAL_MENU,
-      orders: INITIAL_ORDERS,
-      staff: INITIAL_STAFF,
-    };
-    fs.writeFileSync(DB_FILE, JSON.stringify(initialDb, null, 2), 'utf-8');
-    return initialDb;
-  }
+  const db = new Database(DB_FILE);
+  // Enable WAL mode for high resilience against sudden power loss or reboots
+  db.pragma('journal_mode = WAL');
+  db.pragma('foreign_keys = ON');
 
-  try {
-    const content = fs.readFileSync(DB_FILE, 'utf-8');
-    const parsed = JSON.parse(content) as AppDatabase;
-    return parsed;
-  } catch (err) {
-    console.error('Error reading db.json, re-initializing:', err);
-    const initialDb: AppDatabase = {
-      settings: INITIAL_SETTINGS,
-      tables: INITIAL_TABLES,
-      menu: INITIAL_MENU,
-      orders: INITIAL_ORDERS,
-      staff: INITIAL_STAFF,
-    };
-    fs.writeFileSync(DB_FILE, JSON.stringify(initialDb, null, 2), 'utf-8');
-    return initialDb;
+  initSchema(db);
+
+  if (process.env.NODE_ENV !== 'production') {
+    globalForDb.sqliteDbInstance = db;
+  }
+  return db;
+}
+
+function initSchema(db: Database.Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS restaurant_settings (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      name TEXT NOT NULL,
+      upi_id TEXT NOT NULL,
+      gst_percentage REAL NOT NULL DEFAULT 5.0,
+      address TEXT NOT NULL,
+      admin_pin TEXT NOT NULL DEFAULT '1234'
+    );
+
+    CREATE TABLE IF NOT EXISTS tables (
+      table_number INTEGER PRIMARY KEY,
+      status TEXT NOT NULL DEFAULT 'available',
+      waiter_called INTEGER NOT NULL DEFAULT 0,
+      bill_requested INTEGER NOT NULL DEFAULT 0,
+      current_bill REAL NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS menu_items (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL,
+      price REAL NOT NULL,
+      is_veg INTEGER NOT NULL DEFAULT 1,
+      description TEXT,
+      is_bestseller INTEGER NOT NULL DEFAULT 0,
+      in_stock INTEGER NOT NULL DEFAULT 1,
+      image_url TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS orders (
+      id TEXT PRIMARY KEY,
+      table_number INTEGER NOT NULL,
+      cooking_instructions TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      total_amount REAL NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS order_items (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+      menu_item_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      price REAL NOT NULL,
+      quantity INTEGER NOT NULL,
+      is_veg INTEGER NOT NULL DEFAULT 1
+    );
+
+    CREATE TABLE IF NOT EXISTS staff_members (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      role TEXT NOT NULL,
+      phone TEXT,
+      is_on_duty INTEGER NOT NULL DEFAULT 1
+    );
+  `);
+
+  // Check if initial seeding is needed
+  const settingsCount = (db.prepare('SELECT COUNT(*) as count FROM restaurant_settings').get() as { count: number }).count;
+  if (settingsCount === 0) {
+    seedInitialData(db);
   }
 }
 
-export function getDatabase(): AppDatabase {
-  return ensureDbExists();
-}
+function seedInitialData(db: Database.Database) {
+  const seedTx = db.transaction(() => {
+    // 1. Settings
+    db.prepare(`
+      INSERT INTO restaurant_settings (id, name, upi_id, gst_percentage, address, admin_pin)
+      VALUES (1, 'Hotel Annpurna', 'hotelannpurna@upi', 5.0, 'Block M-14, Outer Circle, Connaught Place, New Delhi - 110001', '1234')
+    `).run();
 
-export function saveDatabase(data: AppDatabase): void {
-  if (!fs.existsSync(DB_DIR)) {
-    fs.mkdirSync(DB_DIR, { recursive: true });
-  }
-  fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf-8');
+    // 2. 10 Tables
+    const insertTable = db.prepare(`
+      INSERT INTO tables (table_number, status, waiter_called, bill_requested, current_bill)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+
+    for (let t = 1; t <= 10; t++) {
+      if (t === 2) {
+        insertTable.run(2, 'occupied', 0, 0, 530);
+      } else if (t === 5) {
+        insertTable.run(5, 'bill_requested', 0, 1, 720);
+      } else if (t === 7) {
+        insertTable.run(7, 'available', 1, 0, 0);
+      } else {
+        insertTable.run(t, 'available', 0, 0, 0);
+      }
+    }
+
+    // 3. Menu Items (17 Realistic Indian Dishes)
+    const insertMenu = db.prepare(`
+      INSERT INTO menu_items (id, name, category, price, is_veg, description, is_bestseller, in_stock, image_url)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const dishes = [
+      ['dish-1', 'Paneer Tikka', 'Starters', 240, 1, 'Fresh cottage cheese cubes marinated in spiced hung yogurt, carom seeds & char-grilled in tandoor.', 1, 1, 'https://images.unsplash.com/photo-1599488615731-7e5c2823ff28?w=500&auto=format&fit=crop&q=80'],
+      ['dish-2', 'Crispy Corn Salt & Pepper', 'Starters', 180, 1, 'Crunchy golden sweet corn tossed with freshly cracked black pepper, bell peppers, and scallions.', 0, 1, 'https://images.unsplash.com/photo-1541592106381-b31e9677c0e5?w=500&auto=format&fit=crop&q=80'],
+      ['dish-3', 'Tandoori Chicken Tikka', 'Starters', 290, 0, 'Tender boneless chicken thigh chunks steeped in mustard oil, Kashmiri chilli, and roasted spices.', 1, 1, 'https://images.unsplash.com/photo-1610057099443-fde8c4d50f91?w=500&auto=format&fit=crop&q=80'],
+      ['dish-4', 'Dahi Ke Sholay', 'Starters', 220, 1, 'Silky spiced hung curd filling with crushed dry fruits encased in a crispy fried bread pouch.', 0, 1, 'https://images.unsplash.com/photo-1565557623262-b51c2513a641?w=500&auto=format&fit=crop&q=80'],
+      ['dish-5', 'Old Delhi Butter Chicken', 'Main Course', 340, 0, 'Clay-oven charred succulent chicken simmered in a slow-simmered silky tomato, cashew & white butter makhani gravy.', 1, 1, 'https://images.unsplash.com/photo-1603894584373-5ac82b2ae398?w=500&auto=format&fit=crop&q=80'],
+      ['dish-6', 'Dal Makhani Bukhara', 'Main Course', 260, 1, 'Whole black lentils slow-simmered for 24 hours on gentle charcoal heat with fresh tomato puree and creamy churned butter.', 1, 1, 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=500&auto=format&fit=crop&q=80'],
+      ['dish-7', 'Paneer Lababdar', 'Main Course', 280, 1, 'Melt-in-mouth cottage cheese cooked in a rich onion-tomato gravy laced with crushed paneer & kasuri methi.', 0, 1, 'https://images.unsplash.com/photo-1589301760014-d929f3979dbc?w=500&auto=format&fit=crop&q=80'],
+      ['dish-8', 'Kadhai Murg Masala', 'Main Course', 330, 0, 'Succulent chicken tossed in an iron wok with coarsely pounded coriander, whole red chillies, and crisp bell peppers.', 0, 1, 'https://images.unsplash.com/photo-1626777552726-4a6b54c97e46?w=500&auto=format&fit=crop&q=80'],
+      ['dish-9', 'Butter Naan', 'Breads & Rice', 50, 1, 'Fluffy tandoor-baked leavened bread generously glazed with creamy Amul salted butter.', 1, 1, 'https://images.unsplash.com/photo-1626074353765-517a681e40be?w=500&auto=format&fit=crop&q=80'],
+      ['dish-10', 'Garlic Chur Chur Naan', 'Breads & Rice', 70, 1, 'Crisp layered naan infused with chopped roasted garlic, coriander leaves, and sea salt.', 1, 1, 'https://images.unsplash.com/photo-1596797038530-2c107229654b?w=500&auto=format&fit=crop&q=80'],
+      ['dish-11', 'Tandoori Roti', 'Breads & Rice', 30, 1, 'Traditional crisp stone-ground whole wheat flatbread roasted inside our clay tandoor.', 0, 1, 'https://images.unsplash.com/photo-1617692855027-33b14f061079?w=500&auto=format&fit=crop&q=80'],
+      ['dish-12', 'Shahi Jeera Rice', 'Breads & Rice', 150, 1, 'Aromatic aged long-grain basmati rice tempered with roasted cumin seeds and desi cow ghee.', 0, 1, 'https://images.unsplash.com/photo-1539136788836-5699e78bfc75?w=500&auto=format&fit=crop&q=80'],
+      ['dish-13', 'Dum Pukht Chicken Biryani', 'Breads & Rice', 360, 0, 'Slow-dum cooked long grain basmati rice layered with marinated chicken, brown onions, mint, and saffron.', 1, 1, 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=500&auto=format&fit=crop&q=80'],
+      ['dish-14', 'Amritsari Kulhad Sweet Lassi', 'Beverages', 90, 1, 'Traditional thick churned sweet yogurt topped with malai, crushed green cardamom, and slivered pistachios.', 1, 1, 'https://images.unsplash.com/photo-1553530666-ba11a7da3888?w=500&auto=format&fit=crop&q=80'],
+      ['dish-15', 'Shikanji Fresh Lime Soda', 'Beverages', 60, 1, 'Refreshing sparkling soda with fresh squeezed Key lime juice, roasted cumin rock salt, and mint.', 0, 1, 'https://images.unsplash.com/photo-1513558161293-cdaf765ed2fd?w=500&auto=format&fit=crop&q=80'],
+      ['dish-16', 'Hot Gulab Jamun (2 Pcs)', 'Desserts', 80, 1, 'Golden fried reduced milk mawa dumplings soaked in aromatic cardamom and saffron sugar syrup.', 1, 1, 'https://images.unsplash.com/photo-1541832676-9b763b0239ab?w=500&auto=format&fit=crop&q=80'],
+      ['dish-17', 'Kesar Pista Rasmalai (2 Pcs)', 'Desserts', 110, 1, 'Soft cottage cheese dumplings poached in sweet cardamom rabri infused with saffron and pistachios.', 1, 1, 'https://images.unsplash.com/photo-1589301760014-d929f3979dbc?w=500&auto=format&fit=crop&q=80'],
+    ];
+
+    for (const d of dishes) {
+      insertMenu.run(...d);
+    }
+
+    // 4. Sample Orders for Table 2 and Table 5
+    const now = new Date();
+    const tenMinAgo = new Date(now.getTime() - 10 * 60 * 1000).toISOString();
+    const twentyFiveMinAgo = new Date(now.getTime() - 25 * 60 * 1000).toISOString();
+
+    const insertOrder = db.prepare(`
+      INSERT INTO orders (id, table_number, cooking_instructions, status, total_amount, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    const insertOrderItem = db.prepare(`
+      INSERT INTO order_items (order_id, menu_item_id, name, price, quantity, is_veg)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
+
+    // Table 2 order
+    insertOrder.run('ORD-101', 2, 'Butter chicken medium spicy, please serve naans piping hot.', 'preparing', 530, tenMinAgo, tenMinAgo);
+    insertOrderItem.run('ORD-101', 'dish-5', 'Old Delhi Butter Chicken', 340, 1, 0);
+    insertOrderItem.run('ORD-101', 'dish-9', 'Butter Naan', 50, 2, 1);
+    insertOrderItem.run('ORD-101', 'dish-14', 'Amritsari Kulhad Sweet Lassi', 90, 1, 1);
+
+    // Table 5 order
+    insertOrder.run('ORD-102', 5, 'Extra green mint chutney and sliced onions with lemon.', 'served', 720, twentyFiveMinAgo, tenMinAgo);
+    insertOrderItem.run('ORD-102', 'dish-1', 'Paneer Tikka', 240, 1, 1);
+    insertOrderItem.run('ORD-102', 'dish-6', 'Dal Makhani Bukhara', 260, 1, 1);
+    insertOrderItem.run('ORD-102', 'dish-10', 'Garlic Chur Chur Naan', 70, 2, 1);
+    insertOrderItem.run('ORD-102', 'dish-16', 'Hot Gulab Jamun (2 Pcs)', 80, 1, 1);
+
+    // 5. Staff Members
+    const insertStaff = db.prepare(`
+      INSERT INTO staff_members (id, name, role, phone, is_on_duty)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+
+    insertStaff.run('st-1', 'Rajesh Sharma', 'Manager', '+91 98101 23456', 1);
+    insertStaff.run('st-2', 'Chef Vikram Rawat', 'Chef', '+91 98712 34567', 1);
+    insertStaff.run('st-3', 'Amit Kumar', 'Waiter', '+91 98993 45678', 1);
+    insertStaff.run('st-4', 'Sunil Verma', 'Waiter', '+91 98114 56789', 0);
+  });
+
+  seedTx();
 }
 
 // ---------------- MENU OPERATIONS ----------------
 export function getMenu(): MenuItem[] {
-  const db = getDatabase();
-  return db.menu;
+  const db = getDbInstance();
+  const rows = db.prepare('SELECT * FROM menu_items ORDER BY category ASC, name ASC').all() as any[];
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    category: r.category,
+    price: r.price,
+    isVeg: Boolean(r.is_veg),
+    description: r.description || '',
+    isBestseller: Boolean(r.is_bestseller),
+    inStock: Boolean(r.in_stock),
+    imageUrl: r.image_url || '',
+  }));
 }
 
 export function addMenuItem(item: Omit<MenuItem, 'id'>): MenuItem {
-  const db = getDatabase();
-  const newItem: MenuItem = {
-    ...item,
-    id: `dish-${Date.now()}`,
-  };
-  db.menu.push(newItem);
-  saveDatabase(db);
-  return newItem;
+  const db = getDbInstance();
+  const id = `dish-${Date.now()}`;
+  db.prepare(`
+    INSERT INTO menu_items (id, name, category, price, is_veg, description, is_bestseller, in_stock, image_url)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    id,
+    item.name,
+    item.category,
+    item.price,
+    item.isVeg ? 1 : 0,
+    item.description || '',
+    item.isBestseller ? 1 : 0,
+    item.inStock ? 1 : 0,
+    item.imageUrl || ''
+  );
+
+  const created: MenuItem = { ...item, id };
+  broadcastPosEvent('menu_updated', created);
+  return created;
 }
 
 export function updateMenuItem(id: string, updates: Partial<MenuItem>): MenuItem | null {
-  const db = getDatabase();
-  const index = db.menu.findIndex((m) => m.id === id);
-  if (index === -1) return null;
-  db.menu[index] = { ...db.menu[index], ...updates };
-  saveDatabase(db);
-  return db.menu[index];
+  const db = getDbInstance();
+  const existing = db.prepare('SELECT * FROM menu_items WHERE id = ?').get(id) as any;
+  if (!existing) return null;
+
+  const name = updates.name !== undefined ? updates.name : existing.name;
+  const category = updates.category !== undefined ? updates.category : existing.category;
+  const price = updates.price !== undefined ? updates.price : existing.price;
+  const isVeg = updates.isVeg !== undefined ? (updates.isVeg ? 1 : 0) : existing.is_veg;
+  const description = updates.description !== undefined ? updates.description : existing.description;
+  const isBestseller = updates.isBestseller !== undefined ? (updates.isBestseller ? 1 : 0) : existing.is_bestseller;
+  const inStock = updates.inStock !== undefined ? (updates.inStock ? 1 : 0) : existing.in_stock;
+  const imageUrl = updates.imageUrl !== undefined ? updates.imageUrl : existing.image_url;
+
+  db.prepare(`
+    UPDATE menu_items
+    SET name = ?, category = ?, price = ?, is_veg = ?, description = ?, is_bestseller = ?, in_stock = ?, image_url = ?
+    WHERE id = ?
+  `).run(name, category, price, isVeg, description, isBestseller, inStock, imageUrl, id);
+
+  const updated: MenuItem = {
+    id,
+    name,
+    category,
+    price,
+    isVeg: Boolean(isVeg),
+    description,
+    isBestseller: Boolean(isBestseller),
+    inStock: Boolean(inStock),
+    imageUrl,
+  };
+  broadcastPosEvent('menu_updated', updated);
+  return updated;
 }
 
 export function deleteMenuItem(id: string): boolean {
-  const db = getDatabase();
-  const initialLen = db.menu.length;
-  db.menu = db.menu.filter((m) => m.id !== id);
-  if (db.menu.length !== initialLen) {
-    saveDatabase(db);
-    return true;
-  }
-  return false;
+  const db = getDbInstance();
+  const result = db.prepare('DELETE FROM menu_items WHERE id = ?').run(id);
+  const deleted = result.changes > 0;
+  if (deleted) broadcastPosEvent('menu_updated', { id, deleted: true });
+  return deleted;
 }
 
 export function toggleMenuItemStock(id: string): MenuItem | null {
-  const db = getDatabase();
-  const item = db.menu.find((m) => m.id === id);
+  const db = getDbInstance();
+  const item = db.prepare('SELECT * FROM menu_items WHERE id = ?').get(id) as any;
   if (!item) return null;
-  item.inStock = !item.inStock;
-  saveDatabase(db);
-  return item;
+  const newStock = item.in_stock ? 0 : 1;
+  db.prepare('UPDATE menu_items SET in_stock = ? WHERE id = ?').run(newStock, id);
+
+  const updated: MenuItem = {
+    id: item.id,
+    name: item.name,
+    category: item.category,
+    price: item.price,
+    isVeg: Boolean(item.is_veg),
+    description: item.description,
+    isBestseller: Boolean(item.is_bestseller),
+    inStock: Boolean(newStock),
+    imageUrl: item.image_url,
+  };
+  broadcastPosEvent('menu_updated', updated);
+  return updated;
 }
 
 // ---------------- ORDERS OPERATIONS ----------------
 export function getOrders(statusFilter?: OrderStatus, tableFilter?: number): Order[] {
-  const db = getDatabase();
-  let result = db.orders;
+  const db = getDbInstance();
+  let query = 'SELECT * FROM orders';
+  const params: any[] = [];
+  const conditions: string[] = [];
+
   if (statusFilter) {
-    result = result.filter((o) => o.status === statusFilter);
+    conditions.push('status = ?');
+    params.push(statusFilter);
   }
   if (tableFilter) {
-    result = result.filter((o) => o.tableNumber === tableFilter);
+    conditions.push('table_number = ?');
+    params.push(tableFilter);
   }
-  return result.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  if (conditions.length > 0) {
+    query += ' WHERE ' + conditions.join(' AND ');
+  }
+  query += ' ORDER BY created_at DESC';
+
+  const orderRows = db.prepare(query).all(...params) as any[];
+  const getItemsStmt = db.prepare('SELECT * FROM order_items WHERE order_id = ?');
+
+  return orderRows.map((o) => {
+    const itemRows = getItemsStmt.all(o.id) as any[];
+    return {
+      id: o.id,
+      tableNumber: o.table_number,
+      cookingInstructions: o.cooking_instructions || '',
+      status: o.status as OrderStatus,
+      totalAmount: o.total_amount,
+      createdAt: o.created_at,
+      updatedAt: o.updated_at,
+      items: itemRows.map((it) => ({
+        id: it.id,
+        orderId: it.order_id,
+        menuItemId: it.menu_item_id,
+        name: it.name,
+        price: it.price,
+        quantity: it.quantity,
+        isVeg: Boolean(it.is_veg),
+      })),
+    };
+  });
 }
 
 export function createOrder(data: {
@@ -386,10 +364,39 @@ export function createOrder(data: {
   items: OrderItem[];
   cookingInstructions?: string;
 }): Order {
-  const db = getDatabase();
-  const totalAmount = data.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const db = getDbInstance();
+  const totalAmount = data.items.reduce((sum, it) => sum + it.price * it.quantity, 0);
   const orderId = `ORD-${Math.floor(100 + Math.random() * 900)}`;
   const nowIso = new Date().toISOString();
+
+  // Execute in an atomic SQLite Transaction
+  const orderTx = db.transaction(() => {
+    db.prepare(`
+      INSERT INTO orders (id, table_number, cooking_instructions, status, total_amount, created_at, updated_at)
+      VALUES (?, ?, ?, 'pending', ?, ?, ?)
+    `).run(orderId, data.tableNumber, data.cookingInstructions || '', totalAmount, nowIso, nowIso);
+
+    const insertItem = db.prepare(`
+      INSERT INTO order_items (order_id, menu_item_id, name, price, quantity, is_veg)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
+
+    for (const item of data.items) {
+      insertItem.run(orderId, item.menuItemId, item.name, item.price, item.quantity, item.isVeg ? 1 : 0);
+    }
+
+    // Update table state
+    const activeOrders = db.prepare("SELECT total_amount FROM orders WHERE table_number = ? AND status != 'paid'").all(data.tableNumber) as { total_amount: number }[];
+    const currentBill = activeOrders.reduce((sum, o) => sum + o.total_amount, 0);
+
+    db.prepare(`
+      UPDATE tables
+      SET status = 'occupied', current_bill = ?
+      WHERE table_number = ?
+    `).run(currentBill, data.tableNumber);
+  });
+
+  orderTx();
 
   const newOrder: Order = {
     id: orderId,
@@ -402,67 +409,76 @@ export function createOrder(data: {
     updatedAt: nowIso,
   };
 
-  db.orders.push(newOrder);
-
-  // Update table state
-  const table = db.tables.find((t) => t.tableNumber === data.tableNumber);
-  if (table) {
-    table.status = 'occupied';
-    // recalculate active running total for table
-    const activeOrders = db.orders.filter(
-      (o) => o.tableNumber === data.tableNumber && o.status !== 'paid'
-    );
-    table.currentBill = activeOrders.reduce((sum, o) => sum + o.totalAmount, 0);
-  }
-
-  saveDatabase(db);
+  broadcastPosEvent('order_created', newOrder);
+  broadcastPosEvent('table_updated', { tableNumber: data.tableNumber, status: 'occupied' });
   return newOrder;
 }
 
 export function updateOrderStatus(id: string, status: OrderStatus): Order | null {
-  const db = getDatabase();
-  const order = db.orders.find((o) => o.id === id);
-  if (!order) return null;
+  const db = getDbInstance();
+  const nowIso = new Date().toISOString();
 
-  order.status = status;
-  order.updatedAt = new Date().toISOString();
+  const updateTx = db.transaction(() => {
+    const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as any;
+    if (!order) return null;
 
-  // If status changed, recalculate table currentBill
-  const table = db.tables.find((t) => t.tableNumber === order.tableNumber);
-  if (table) {
-    const activeOrders = db.orders.filter(
-      (o) => o.tableNumber === order.tableNumber && o.status !== 'paid'
-    );
-    table.currentBill = activeOrders.reduce((sum, o) => sum + o.totalAmount, 0);
-    if (activeOrders.length === 0 && table.status !== 'bill_requested') {
-      table.status = 'available';
+    db.prepare('UPDATE orders SET status = ?, updated_at = ? WHERE id = ?').run(status, nowIso, id);
+
+    // Recalculate table running total
+    const activeOrders = db.prepare("SELECT total_amount FROM orders WHERE table_number = ? AND status != 'paid'").all(order.table_number) as { total_amount: number }[];
+    const currentBill = activeOrders.reduce((sum, o) => sum + o.total_amount, 0);
+
+    const table = db.prepare('SELECT * FROM tables WHERE table_number = ?').get(order.table_number) as any;
+    let nextTableStatus = table.status;
+    if (activeOrders.length === 0 && !table.bill_requested && !table.waiter_called) {
+      nextTableStatus = 'available';
     }
-  }
 
-  saveDatabase(db);
-  return order;
+    db.prepare('UPDATE tables SET current_bill = ?, status = ? WHERE table_number = ?').run(
+      currentBill,
+      nextTableStatus,
+      order.table_number
+    );
+
+    return order;
+  });
+
+  const res = updateTx();
+  if (!res) return null;
+
+  const updatedOrder = getOrders().find((o) => o.id === id) || null;
+  if (updatedOrder) {
+    broadcastPosEvent('order_updated', updatedOrder);
+    broadcastPosEvent('table_updated', { tableNumber: updatedOrder.tableNumber });
+  }
+  return updatedOrder;
 }
 
 // ---------------- TABLES OPERATIONS ----------------
 export function getTables(): TableInfo[] {
-  const db = getDatabase();
-  // Ensure current bill and occupancy matches live orders
-  db.tables.forEach((t) => {
-    const activeOrders = db.orders.filter(
-      (o) => o.tableNumber === t.tableNumber && o.status !== 'paid'
-    );
-    t.currentBill = activeOrders.reduce((sum, o) => sum + o.totalAmount, 0);
+  const db = getDbInstance();
+  const rows = db.prepare('SELECT * FROM tables ORDER BY table_number ASC').all() as any[];
+
+  return rows.map((t) => {
+    // Real-time recalculation of running active bill
+    const activeOrders = db.prepare("SELECT total_amount FROM orders WHERE table_number = ? AND status != 'paid'").all(t.table_number) as { total_amount: number }[];
+    const currentBill = activeOrders.reduce((sum, o) => sum + o.total_amount, 0);
+
+    let status: any = t.status;
     if (activeOrders.length > 0) {
-      if (t.billRequested) {
-        t.status = 'bill_requested';
-      } else {
-        t.status = 'occupied';
-      }
-    } else if (!t.waiterCalled && !t.billRequested) {
-      t.status = 'available';
+      status = t.bill_requested ? 'bill_requested' : 'occupied';
+    } else if (!t.waiter_called && !t.bill_requested) {
+      status = 'available';
     }
+
+    return {
+      tableNumber: t.table_number,
+      status,
+      waiterCalled: Boolean(t.waiter_called),
+      billRequested: Boolean(t.bill_requested),
+      currentBill,
+    };
   });
-  return db.tables;
 }
 
 export function getTable(tableNumber: number): TableInfo | null {
@@ -471,70 +487,39 @@ export function getTable(tableNumber: number): TableInfo | null {
 }
 
 export function callWaiter(tableNumber: number): TableInfo | null {
-  const db = getDatabase();
-  const table = db.tables.find((t) => t.tableNumber === tableNumber);
-  if (!table) return null;
-  table.waiterCalled = true;
-  saveDatabase(db);
+  const db = getDbInstance();
+  db.prepare('UPDATE tables SET waiter_called = 1 WHERE table_number = ?').run(tableNumber);
+  const table = getTable(tableNumber);
+  broadcastPosEvent('table_updated', { tableNumber, waiterCalled: true });
   return table;
 }
 
 export function dismissWaiter(tableNumber: number): TableInfo | null {
-  const db = getDatabase();
-  const table = db.tables.find((t) => t.tableNumber === tableNumber);
-  if (!table) return null;
-  table.waiterCalled = false;
-  saveDatabase(db);
+  const db = getDbInstance();
+  db.prepare('UPDATE tables SET waiter_called = 0 WHERE table_number = ?').run(tableNumber);
+  const table = getTable(tableNumber);
+  broadcastPosEvent('table_updated', { tableNumber, waiterCalled: false });
   return table;
 }
 
 export function requestBill(tableNumber: number): TableInfo | null {
-  const db = getDatabase();
-  const table = db.tables.find((t) => t.tableNumber === tableNumber);
-  if (!table) return null;
-  table.billRequested = true;
-  table.status = 'bill_requested';
-  saveDatabase(db);
+  const db = getDbInstance();
+  db.prepare("UPDATE tables SET bill_requested = 1, status = 'bill_requested' WHERE table_number = ?").run(tableNumber);
+  const table = getTable(tableNumber);
+  broadcastPosEvent('table_updated', { tableNumber, billRequested: true, status: 'bill_requested' });
   return table;
 }
 
 export function getTableOrders(tableNumber: number, includePaid = false): Order[] {
-  const db = getDatabase();
-  return db.orders.filter((o) => {
-    if (o.tableNumber !== tableNumber) return false;
-    if (!includePaid && o.status === 'paid') return false;
-    return true;
-  });
+  return getOrders(undefined, tableNumber).filter((o) => includePaid || o.status !== 'paid');
 }
 
-export interface BillCalculation {
-  tableNumber: number;
-  restaurantName: string;
-  upiId: string;
-  orders: Order[];
-  itemsAggregated: { name: string; quantity: number; price: number; amount: number; isVeg: boolean }[];
-  subtotal: number;
-  discountPercentage: number;
-  discountAmount: number;
-  taxPercentage: number;
-  taxAmount: number;
-  grandTotal: number;
-  upiUri: string;
-}
+export function generateBillData(tableNumber: number, discountPercentage = 0): BillCalculation | null {
+  const db = getDbInstance();
+  const activeOrders = getTableOrders(tableNumber, false);
+  const settings = getSettings();
 
-export function generateBillData(
-  tableNumber: number,
-  discountPercentage = 0
-): BillCalculation | null {
-  const db = getDatabase();
-  const activeOrders = db.orders.filter(
-    (o) => o.tableNumber === tableNumber && o.status !== 'paid'
-  );
-
-  const itemMap = new Map<
-    string,
-    { name: string; quantity: number; price: number; amount: number; isVeg: boolean }
-  >();
+  const itemMap = new Map<string, { name: string; quantity: number; price: number; amount: number; isVeg: boolean }>();
 
   for (const ord of activeOrders) {
     for (const itm of ord.items) {
@@ -559,19 +544,17 @@ export function generateBillData(
 
   const discountAmount = Math.round((subtotal * discountPercentage) / 100);
   const taxableAmount = Math.max(0, subtotal - discountAmount);
-  const taxPercentage = db.settings.gstPercentage || 5;
+  const taxPercentage = settings.gstPercentage || 5;
   const taxAmount = Math.round((taxableAmount * taxPercentage) / 100);
   const grandTotal = taxableAmount + taxAmount;
 
-  // Construct exact UPI URI:
-  // upi://pay?pa=<UPI_ID>&pn=<URL_ENCODED_RESTAURANT_NAME>&am=<GRAND_TOTAL>&cu=INR&tn=Table_<N>_Bill
-  const encodedName = encodeURIComponent(db.settings.name);
-  const upiUri = `upi://pay?pa=${db.settings.upiId}&pn=${encodedName}&am=${grandTotal}&cu=INR&tn=Table_${tableNumber}_Bill`;
+  const encodedName = encodeURIComponent(settings.name);
+  const upiUri = `upi://pay?pa=${settings.upiId}&pn=${encodedName}&am=${grandTotal}&cu=INR&tn=Table_${tableNumber}_Bill`;
 
   return {
     tableNumber,
-    restaurantName: db.settings.name,
-    upiId: db.settings.upiId,
+    restaurantName: settings.name,
+    upiId: settings.upiId,
     orders: activeOrders,
     itemsAggregated,
     subtotal,
@@ -585,75 +568,151 @@ export function generateBillData(
 }
 
 export function markTablePaidAndFree(tableNumber: number): boolean {
-  const db = getDatabase();
+  const db = getDbInstance();
   const nowIso = new Date().toISOString();
 
-  // Mark all active orders for this table as paid
-  db.orders.forEach((o) => {
-    if (o.tableNumber === tableNumber && o.status !== 'paid') {
-      o.status = 'paid';
-      o.updatedAt = nowIso;
-    }
+  const payTx = db.transaction(() => {
+    db.prepare("UPDATE orders SET status = 'paid', updated_at = ? WHERE table_number = ? AND status != 'paid'").run(
+      nowIso,
+      tableNumber
+    );
+
+    db.prepare(`
+      UPDATE tables
+      SET status = 'available', waiter_called = 0, bill_requested = 0, current_bill = 0
+      WHERE table_number = ?
+    `).run(tableNumber);
   });
 
-  // Free table
-  const table = db.tables.find((t) => t.tableNumber === tableNumber);
-  if (table) {
-    table.status = 'available';
-    table.waiterCalled = false;
-    table.billRequested = false;
-    table.currentBill = 0;
-  }
-
-  saveDatabase(db);
+  payTx();
+  broadcastPosEvent('table_updated', { tableNumber, status: 'available', currentBill: 0 });
   return true;
 }
 
 // ---------------- SETTINGS & STAFF ----------------
 export function getSettings(): RestaurantSettings {
-  const db = getDatabase();
-  return db.settings;
+  const db = getDbInstance();
+  const row = db.prepare('SELECT * FROM restaurant_settings WHERE id = 1').get() as any;
+  if (!row) {
+    return {
+      name: 'Hotel Annpurna',
+      upiId: 'hotelannpurna@upi',
+      gstPercentage: 5,
+      address: 'Connaught Place, New Delhi',
+      adminPin: '1234',
+    };
+  }
+  return {
+    name: row.name,
+    upiId: row.upi_id,
+    gstPercentage: row.gst_percentage,
+    address: row.address,
+    adminPin: row.admin_pin || '1234',
+  };
 }
 
 export function updateSettings(updates: Partial<RestaurantSettings>): RestaurantSettings {
-  const db = getDatabase();
-  db.settings = { ...db.settings, ...updates };
-  saveDatabase(db);
-  return db.settings;
+  const db = getDbInstance();
+  const existing = getSettings();
+  const name = updates.name !== undefined ? updates.name : existing.name;
+  const upiId = updates.upiId !== undefined ? updates.upiId : existing.upiId;
+  const gstPercentage = updates.gstPercentage !== undefined ? updates.gstPercentage : existing.gstPercentage;
+  const address = updates.address !== undefined ? updates.address : existing.address;
+  const adminPin = updates.adminPin !== undefined ? updates.adminPin : (existing.adminPin || '1234');
+
+  db.prepare(`
+    UPDATE restaurant_settings
+    SET name = ?, upi_id = ?, gst_percentage = ?, address = ?, admin_pin = ?
+    WHERE id = 1
+  `).run(name, upiId, gstPercentage, address, adminPin);
+
+  const updated: RestaurantSettings = { name, upiId, gstPercentage, address, adminPin };
+  broadcastPosEvent('settings_updated', updated);
+  return updated;
+}
+
+export function verifyAdminPin(pin: string): boolean {
+  const settings = getSettings();
+  return (settings.adminPin || '1234') === pin;
 }
 
 export function getStaff(): StaffMember[] {
-  const db = getDatabase();
-  return db.staff;
+  const db = getDbInstance();
+  const rows = db.prepare('SELECT * FROM staff_members ORDER BY name ASC').all() as any[];
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    role: r.role,
+    phone: r.phone || '',
+    isOnDuty: Boolean(r.is_on_duty),
+  }));
 }
 
 export function addStaff(staff: Omit<StaffMember, 'id'>): StaffMember {
-  const db = getDatabase();
-  const newStaff: StaffMember = {
-    ...staff,
-    id: `st-${Date.now()}`,
-  };
-  db.staff.push(newStaff);
-  saveDatabase(db);
-  return newStaff;
+  const db = getDbInstance();
+  const id = `st-${Date.now()}`;
+  db.prepare(`
+    INSERT INTO staff_members (id, name, role, phone, is_on_duty)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(id, staff.name, staff.role, staff.phone || '', staff.isOnDuty ? 1 : 0);
+
+  return { ...staff, id };
 }
 
 export function toggleStaffDuty(id: string): StaffMember | null {
-  const db = getDatabase();
-  const member = db.staff.find((s) => s.id === id);
+  const db = getDbInstance();
+  const member = db.prepare('SELECT * FROM staff_members WHERE id = ?').get(id) as any;
   if (!member) return null;
-  member.isOnDuty = !member.isOnDuty;
-  saveDatabase(db);
-  return member;
+  const newDuty = member.is_on_duty ? 0 : 1;
+  db.prepare('UPDATE staff_members SET is_on_duty = ? WHERE id = ?').run(newDuty, id);
+
+  return {
+    id: member.id,
+    name: member.name,
+    role: member.role,
+    phone: member.phone,
+    isOnDuty: Boolean(newDuty),
+  };
 }
 
 export function deleteStaff(id: string): boolean {
-  const db = getDatabase();
-  const initialLen = db.staff.length;
-  db.staff = db.staff.filter((s) => s.id !== id);
-  if (db.staff.length !== initialLen) {
-    saveDatabase(db);
-    return true;
-  }
-  return false;
+  const db = getDbInstance();
+  const res = db.prepare('DELETE FROM staff_members WHERE id = ?').run(id);
+  return res.changes > 0;
+}
+
+// ---------------- BACKUP & REPORTING ----------------
+export function getFullBackupJson(): AppDatabase {
+  return {
+    settings: getSettings(),
+    tables: getTables(),
+    menu: getMenu(),
+    orders: getOrders(),
+    staff: getStaff(),
+  };
+}
+
+export function getSalesReportCsv(): string {
+  const paidOrders = getOrders('paid');
+  const headers = ['Order ID', 'Table Number', 'Date', 'Time', 'Items Breakdown', 'Total Items', 'Subtotal (INR)', 'Status'];
+  const rows = paidOrders.map((o) => {
+    const d = new Date(o.createdAt);
+    const dateStr = d.toLocaleDateString('en-IN');
+    const timeStr = d.toLocaleTimeString('en-IN');
+    const itemsStr = o.items.map((it) => `${it.name} (x${it.quantity})`).join('; ');
+    const totalQty = o.items.reduce((s, it) => s + it.quantity, 0);
+
+    return [
+      o.id,
+      `Table ${o.tableNumber}`,
+      dateStr,
+      timeStr,
+      `"${itemsStr}"`,
+      totalQty,
+      o.totalAmount,
+      o.status.toUpperCase(),
+    ].join(',');
+  });
+
+  return [headers.join(','), ...rows].join('\n');
 }

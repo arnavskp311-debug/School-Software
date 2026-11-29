@@ -47,9 +47,9 @@
     },
     {
       "tableNumber": 7,
-      "status": "available",
-      "waiterCalled": true,
-      "billRequested": false
+      "status": "bill_requested",
+      "waiterCalled": false,
+      "billRequested": true
     },
     {
       "tableNumber": 8,

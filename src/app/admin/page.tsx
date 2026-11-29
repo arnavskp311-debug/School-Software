@@ -31,6 +31,11 @@ import {
   Lock,
   Unlock,
   Receipt,
+  Wifi,
+  FileSpreadsheet,
+  Database as DbIcon,
+  KeyRound,
+  Copy,
 } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
 import {
@@ -43,10 +48,12 @@ import {
   DishCategory,
 } from '@/lib/types';
 
-// Audio chime synthesizer via Web Audio API
+// Audio chime synthesizer via Web Audio API (100% offline, zero audio assets needed)
 function playChime() {
   try {
-    const AudioContextClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioContextClass =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioContextClass) return;
     const ctx = new AudioContextClass();
     const now = ctx.currentTime;
@@ -80,10 +87,11 @@ function playChime() {
 type TabType = 'tables' | 'kot' | 'menu' | 'qrcodes' | 'analytics' | 'settings';
 
 export default function AdminPage() {
-  // Authentication PIN Gate (Default 1234)
+  // Authentication PIN Gate (Default 1234, verified against SQLite)
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState(false);
+  const [isVerifyingPin, setIsVerifyingPin] = useState(false);
 
   // Active Tab
   const [activeTab, setActiveTab] = useState<TabType>('tables');
@@ -99,6 +107,21 @@ export default function AdminPage() {
     address: 'Connaught Place, New Delhi',
   });
   const [staff, setStaff] = useState<StaffMember[]>([]);
+
+  // Network Info & LAN IP
+  const [networkInfo, setNetworkInfo] = useState<{
+    ip: string;
+    port: number;
+    baseUrl: string;
+    allInterfaces: { name: string; address: string }[];
+  }>({
+    ip: 'localhost',
+    port: 3000,
+    baseUrl: 'http://localhost:3000',
+    allInterfaces: [],
+  });
+  const [customBaseUrl, setCustomBaseUrl] = useState<string>('');
+  const [copiedUrlToast, setCopiedUrlToast] = useState(false);
 
   // Sound & Live Settings
   const [isSoundMuted, setIsSoundMuted] = useState(false);
@@ -142,13 +165,11 @@ export default function AdminPage() {
     isOnDuty: true,
   });
 
-  // Host origin for QR codes
-  const [originUrl, setOriginUrl] = useState('');
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      setOriginUrl(window.location.origin);
-    }
-  }, []);
+  // PIN Change Form
+  const [showPinChangeModal, setShowPinChangeModal] = useState(false);
+  const [pinChangeForm, setPinChangeForm] = useState({ currentPin: '', newPin: '', confirmPin: '' });
+  const [pinChangeError, setPinChangeError] = useState<string | null>(null);
+  const [pinChangeSuccess, setPinChangeSuccess] = useState(false);
 
   // Check Local PIN auth
   useEffect(() => {
@@ -158,14 +179,52 @@ export default function AdminPage() {
     }
   }, []);
 
-  const handlePinSubmit = (e: React.FormEvent) => {
+  const handlePinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (pinInput === '1234') {
-      setIsAuthenticated(true);
-      sessionStorage.setItem('admin_authenticated', 'true');
-      setPinError(false);
-    } else {
-      setPinError(true);
+    setIsVerifyingPin(true);
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'verify_pin', pin: pinInput }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setIsAuthenticated(true);
+        sessionStorage.setItem('admin_authenticated', 'true');
+        setPinError(false);
+      } else {
+        setPinError(true);
+      }
+    } catch {
+      // Fallback check
+      if (pinInput === '1234') {
+        setIsAuthenticated(true);
+        sessionStorage.setItem('admin_authenticated', 'true');
+        setPinError(false);
+      } else {
+        setPinError(true);
+      }
+    } finally {
+      setIsVerifyingPin(false);
+    }
+  };
+
+  // Fetch LAN Network Info
+  const fetchNetworkInfo = async () => {
+    try {
+      const res = await fetch('/api/network-info');
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success) {
+          setNetworkInfo(json.data);
+          if (!customBaseUrl) {
+            setCustomBaseUrl(json.data.baseUrl);
+          }
+        }
+      }
+    } catch (err) {
+      console.error('Failed to fetch network info:', err);
     }
   };
 
@@ -187,7 +246,6 @@ export default function AdminPage() {
         const json = await ordersRes.json();
         if (json.success) {
           const newOrders = json.data as Order[];
-          // Trigger audio chime if new pending orders arrived
           if (!isInitial && !isSoundMuted && newOrders.length > prevOrderCountRef.current) {
             const hasNewPending = newOrders.some(
               (o) => o.status === 'pending' && new Date(o.createdAt).getTime() > Date.now() - 10000
@@ -219,14 +277,44 @@ export default function AdminPage() {
 
   useEffect(() => {
     fetchAllData(true);
+    fetchNetworkInfo();
   }, []);
 
-  // 3-Second Real-Time Poller
+  // Server-Sent Events (SSE) for Real-Time Offline Sync
   useEffect(() => {
+    let eventSource: EventSource | null = null;
+    try {
+      eventSource = new EventSource('/api/events');
+
+      eventSource.addEventListener('pos_event', (e: MessageEvent) => {
+        try {
+          const payload = JSON.parse(e.data);
+          if (payload.type === 'order_created') {
+            if (!isSoundMuted) playChime();
+          }
+          // Refresh data immediately on any state change
+          fetchAllData(false);
+        } catch (err) {
+          console.error('Error parsing SSE event:', err);
+        }
+      });
+
+      eventSource.onerror = () => {
+        // SSE error or reconnection; fallback polling keeps everything active
+      };
+    } catch (err) {
+      console.error('SSE initialization error:', err);
+    }
+
+    // 1.5-Second Lightweight Local Polling Fallback
     const interval = setInterval(() => {
       fetchAllData(false);
-    }, 3000);
-    return () => clearInterval(interval);
+    }, 1500);
+
+    return () => {
+      if (eventSource) eventSource.close();
+      clearInterval(interval);
+    };
   }, [isSoundMuted]);
 
   // Handle Waiter Alert Dismissal
@@ -411,6 +499,45 @@ export default function AdminPage() {
     }
   };
 
+  // Change Admin PIN
+  const handleChangePin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinChangeError(null);
+    if (pinChangeForm.newPin !== pinChangeForm.confirmPin) {
+      setPinChangeError('New PINs do not match');
+      return;
+    }
+    if (pinChangeForm.newPin.length !== 4) {
+      setPinChangeError('New PIN must be exactly 4 digits');
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update_pin',
+          currentPin: pinChangeForm.currentPin,
+          newPin: pinChangeForm.newPin,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setPinChangeSuccess(true);
+        setTimeout(() => {
+          setPinChangeSuccess(false);
+          setShowPinChangeModal(false);
+          setPinChangeForm({ currentPin: '', newPin: '', confirmPin: '' });
+        }, 2000);
+      } else {
+        setPinChangeError(data.error || 'Failed to update PIN');
+      }
+    } catch {
+      setPinChangeError('Server error updating PIN');
+    }
+  };
+
   // Toggle Staff Duty
   const handleToggleStaffDuty = async (staffId: string) => {
     try {
@@ -527,9 +654,11 @@ export default function AdminPage() {
 
   // Quick Stats for Top Bar
   const pendingOrdersCount = orders.filter((o) => o.status === 'pending').length;
-  const preparingOrdersCount = orders.filter((o) => o.status === 'preparing').length;
   const activeWaiterCalls = tables.filter((t) => t.waiterCalled).length;
   const activeBillRequests = tables.filter((t) => t.billRequested).length;
+
+  // Active Base URL for QRs (fallback to localhost)
+  const effectiveBaseUrl = (customBaseUrl || networkInfo.baseUrl || 'http://localhost:3000').replace(/\/$/, '');
 
   // PIN Gate Screen
   if (!isAuthenticated) {
@@ -541,7 +670,7 @@ export default function AdminPage() {
           </div>
           <h2 className="text-xl font-black text-white">POS Terminal Locked</h2>
           <p className="text-xs text-slate-400 mt-1 mb-6">
-            Enter 4-Digit Security PIN to access Hotel Annpurna Admin
+            Enter 4-Digit Security PIN to access Hotel Annpurna POS
           </p>
 
           <form onSubmit={handlePinSubmit} className="space-y-4">
@@ -566,13 +695,14 @@ export default function AdminPage() {
 
             <button
               type="submit"
-              className="w-full py-3 bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white font-extrabold text-sm rounded-2xl shadow-pop active:scale-95 transition-all"
+              disabled={isVerifyingPin}
+              className="w-full py-3 bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 text-white font-extrabold text-sm rounded-2xl shadow-pop active:scale-95 transition-all disabled:opacity-50"
             >
-              Unlock Dashboard
+              {isVerifyingPin ? 'Verifying...' : 'Unlock Dashboard'}
             </button>
 
             <p className="text-[11px] text-slate-500">
-              Demo PIN: <span className="font-mono text-orange-400 font-bold">1234</span>
+              Default Factory PIN: <span className="font-mono text-orange-400 font-bold">1234</span>
             </p>
           </form>
         </div>
@@ -592,18 +722,21 @@ export default function AdminPage() {
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="font-black text-base tracking-tight text-white">{settings.name}</h1>
-                <span className="text-[10px] bg-orange-500/20 text-orange-400 font-extrabold px-2 py-0.5 rounded-full border border-orange-500/30">
-                  POS V1.0
+                <span className="text-[10px] bg-emerald-500/20 text-emerald-400 font-extrabold px-2 py-0.5 rounded-full border border-emerald-500/30 flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                  LAN POS (SQLite)
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400">Live Kitchen & POS Console</p>
+              <p className="text-[11px] text-slate-400 flex items-center gap-1.5">
+                <Wifi className="w-3 h-3 text-orange-400" />
+                <span>LAN IP: {networkInfo.ip}:{networkInfo.port}</span>
+              </p>
             </div>
           </div>
         </div>
 
         {/* Real-time Indicator Pills & Sound Toggle */}
         <div className="flex items-center gap-3">
-          {/* Active Waiter Calls alert badge */}
           {activeWaiterCalls > 0 && (
             <div className="flex items-center gap-1.5 bg-rose-500/20 text-rose-300 border border-rose-500/40 px-3 py-1 rounded-xl text-xs font-bold animate-pulse">
               <Bell className="w-3.5 h-3.5 text-rose-400" />
@@ -611,7 +744,6 @@ export default function AdminPage() {
             </div>
           )}
 
-          {/* Active Bill Requests alert badge */}
           {activeBillRequests > 0 && (
             <div className="flex items-center gap-1.5 bg-purple-500/20 text-purple-300 border border-purple-500/40 px-3 py-1 rounded-xl text-xs font-bold animate-pulse">
               <CreditCard className="w-3.5 h-3.5 text-purple-400" />
@@ -619,17 +751,15 @@ export default function AdminPage() {
             </div>
           )}
 
-          {/* Pending Kitchen Orders */}
           <div className="hidden sm:flex items-center gap-1.5 bg-slate-800 border border-slate-700 px-3 py-1 rounded-xl text-xs font-bold">
             <Clock className="w-3.5 h-3.5 text-amber-400" />
             <span>{pendingOrdersCount} Queued</span>
           </div>
 
-          {/* Sound Synthesizer Mute / Unmute Toggle */}
           <button
             onClick={() => {
               setIsSoundMuted(!isSoundMuted);
-              if (isSoundMuted) playChime(); // test chime on un-mute
+              if (isSoundMuted) playChime();
             }}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
               isSoundMuted
@@ -639,10 +769,9 @@ export default function AdminPage() {
             title={isSoundMuted ? 'Sound alerts are muted' : 'Sound alerts enabled'}
           >
             {isSoundMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5 text-emerald-400" />}
-            <span className="hidden md:inline">{isSoundMuted ? 'Muted' : 'Sound On'}</span>
+            <span className="hidden md:inline">{isSoundMuted ? 'Muted' : 'Chime On'}</span>
           </button>
 
-          {/* Lock session */}
           <button
             onClick={() => {
               sessionStorage.removeItem('admin_authenticated');
@@ -718,7 +847,7 @@ export default function AdminPage() {
               }`}
             >
               <QrCode className="w-4 h-4" />
-              <span>QR Standees</span>
+              <span>Table Standee QRs</span>
             </button>
 
             <button
@@ -742,35 +871,30 @@ export default function AdminPage() {
               }`}
             >
               <Settings className="w-4 h-4" />
-              <span>Operations & Staff</span>
+              <span>Operations & Backup</span>
             </button>
           </nav>
 
-          {/* Quick Demo Links */}
-          <div className="p-3 border-t border-slate-800 bg-slate-950/40">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-2">
-              Quick Customer Demo
+          {/* Quick Offline Actions / LAN Tester */}
+          <div className="p-3 border-t border-slate-800 bg-slate-950/40 space-y-2">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              Wi-Fi LAN Menu Link
             </p>
-            <div className="space-y-1.5">
-              <a
-                href="/menu?table=1"
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center justify-between text-xs text-orange-400 hover:text-orange-300 font-bold bg-orange-500/10 border border-orange-500/20 px-3 py-2 rounded-xl"
-              >
-                <span>Launch Table 1 Menu</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-              <a
-                href="/menu?table=2"
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center justify-between text-xs text-slate-400 hover:text-slate-200 font-semibold bg-slate-800 px-3 py-1.5 rounded-xl"
-              >
-                <span>Launch Table 2 Menu</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
+            <div className="p-2 rounded-xl bg-slate-800/80 border border-slate-700 text-slate-300">
+              <p className="text-[10px] text-slate-400 font-medium">Customer Mobile URL:</p>
+              <p className="text-xs font-mono font-bold text-orange-400 truncate mt-0.5">
+                {effectiveBaseUrl}/menu?table=1
+              </p>
             </div>
+            <a
+              href={`${effectiveBaseUrl}/menu?table=1`}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center justify-between text-xs text-orange-400 hover:text-orange-300 font-bold bg-orange-500/10 border border-orange-500/20 px-3 py-2 rounded-xl"
+            >
+              <span>Test Table 1 in Browser</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
           </div>
         </aside>
 
@@ -814,7 +938,6 @@ export default function AdminPage() {
                   const isBillReq = table.billRequested;
                   const isWaiterAlert = table.waiterCalled;
 
-                  // Status badge classes
                   let cardBorder = 'border-slate-200 hover:border-orange-300';
                   let headerBg = 'bg-slate-50 text-slate-700';
 
@@ -840,13 +963,11 @@ export default function AdminPage() {
                       className={`bg-white rounded-2xl border p-4 transition-all duration-200 flex flex-col justify-between cursor-pointer shadow-card ${cardBorder}`}
                     >
                       <div>
-                        {/* Table Header */}
                         <div className="flex items-center justify-between mb-3">
                           <span className={`text-xs font-black px-2.5 py-1 rounded-xl ${headerBg}`}>
                             TABLE {table.tableNumber}
                           </span>
 
-                          {/* Quick Waiter Alert Dismiss */}
                           {isWaiterAlert && (
                             <button
                               onClick={(e) => handleDismissWaiter(table.tableNumber, e)}
@@ -858,7 +979,6 @@ export default function AdminPage() {
                           )}
                         </div>
 
-                        {/* Status Label & Active Info */}
                         <div className="space-y-1">
                           <p className="text-xs font-bold text-slate-500">
                             Status:{' '}
@@ -888,7 +1008,6 @@ export default function AdminPage() {
                         </div>
                       </div>
 
-                      {/* Card Action */}
                       <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
                         {isOccupied ? (
                           <button
@@ -903,7 +1022,7 @@ export default function AdminPage() {
                           </button>
                         ) : (
                           <a
-                            href={`/menu?table=${table.tableNumber}`}
+                            href={`${effectiveBaseUrl}/menu?table=${table.tableNumber}`}
                             target="_blank"
                             rel="noreferrer"
                             onClick={(e) => e.stopPropagation()}
@@ -927,11 +1046,10 @@ export default function AdminPage() {
                 <div>
                   <h2 className="text-xl font-black text-slate-900">Kitchen Order Tickets (KOT)</h2>
                   <p className="text-xs text-slate-500">
-                    Real-time chef queue sorted newest-first • Audio chime alert plays on incoming tickets
+                    Real-time chef queue synced via local SSE • Audio chime alert plays on incoming tickets
                   </p>
                 </div>
 
-                {/* Filter Tabs */}
                 <div className="flex items-center gap-2 bg-white p-1 rounded-2xl border border-slate-200 shadow-sm">
                   <button
                     onClick={() => setKotFilter('active')}
@@ -966,13 +1084,12 @@ export default function AdminPage() {
                 </div>
               </div>
 
-              {/* KOT Cards Queue */}
               {filteredKotOrders.length === 0 ? (
                 <div className="text-center py-16 bg-white rounded-3xl border border-dashed border-slate-200">
                   <ChefHat className="w-12 h-12 text-slate-300 mx-auto mb-2" />
                   <h3 className="font-extrabold text-slate-800 text-base">No orders in this view</h3>
                   <p className="text-xs text-slate-500 mt-1">
-                    Customer orders placed via QR menu appear instantly here.
+                    Customer orders placed via Wi-Fi QR menu appear instantly here.
                   </p>
                 </div>
               ) : (
@@ -995,7 +1112,6 @@ export default function AdminPage() {
                         }`}
                       >
                         <div>
-                          {/* Card Top: Order ID + Table + Time */}
                           <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
                             <div>
                               <div className="flex items-center gap-1.5">
@@ -1012,7 +1128,6 @@ export default function AdminPage() {
                               </span>
                             </div>
 
-                            {/* Status Badge */}
                             <span
                               className={`text-[10px] font-black uppercase px-2 py-1 rounded-lg ${
                                 order.status === 'pending'
@@ -1028,7 +1143,6 @@ export default function AdminPage() {
                             </span>
                           </div>
 
-                          {/* Customer Cooking Instructions if any */}
                           {order.cookingInstructions && (
                             <div className="mt-2.5 bg-amber-50/70 border border-amber-200/60 rounded-xl p-2 text-xs text-amber-900">
                               <span className="font-bold flex items-center gap-1 text-[11px]">
@@ -1038,7 +1152,6 @@ export default function AdminPage() {
                             </div>
                           )}
 
-                          {/* Items List */}
                           <div className="mt-3 space-y-2">
                             {order.items.map((item, idx) => (
                               <div key={idx} className="flex items-center justify-between text-xs">
@@ -1062,7 +1175,6 @@ export default function AdminPage() {
                           </div>
                         </div>
 
-                        {/* Card Bottom Actions */}
                         <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
                           <button
                             onClick={() => window.print()}
@@ -1073,7 +1185,6 @@ export default function AdminPage() {
                             <span className="hidden sm:inline">Print</span>
                           </button>
 
-                          {/* Status Progression Button */}
                           {order.status === 'pending' && (
                             <button
                               onClick={() => handleUpdateOrderStatus(order.id, 'preparing')}
@@ -1144,7 +1255,6 @@ export default function AdminPage() {
                 </div>
               </div>
 
-              {/* Menu Table */}
               <div className="bg-white rounded-2xl border border-slate-200 shadow-card overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
@@ -1236,7 +1346,6 @@ export default function AdminPage() {
                             )}
                           </td>
                           <td className="py-3 px-4">
-                            {/* Stock Toggle Switch */}
                             <button
                               onClick={() => handleToggleStock(item.id)}
                               className={`px-3 py-1 rounded-full text-[11px] font-bold transition-all border ${
@@ -1266,14 +1375,14 @@ export default function AdminPage() {
             </div>
           )}
 
-          {/* TAB 4: QR GENERATOR (TABLE STANDEES) */}
+          {/* TAB 4: QR GENERATOR (TABLE STANDEES WITH AUTO LAN IP) */}
           {activeTab === 'qrcodes' && (
             <div className="space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h2 className="text-xl font-black text-slate-900">Table Standee QR Generator</h2>
                   <p className="text-xs text-slate-500">
-                    High-resolution printable acrylic standee cards for Tables 1 through 10
+                    High-resolution printable acrylic standee cards mapped to your Wi-Fi LAN IP
                   </p>
                 </div>
 
@@ -1285,17 +1394,69 @@ export default function AdminPage() {
                 </button>
               </div>
 
+              {/* LAN IP BANNER & CUSTOM URL CONFIGURATION */}
+              <div className="bg-gradient-to-r from-orange-500 via-amber-500 to-amber-600 text-white p-5 rounded-3xl shadow-lg space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center">
+                      <Wifi className="w-5 h-5 text-white" />
+                    </div>
+                    <div>
+                      <h3 className="font-black text-sm">Offline Wi-Fi Network Detected</h3>
+                      <p className="text-xs text-white/90">
+                        Active LAN Address: <code className="font-mono bg-black/20 px-2 py-0.5 rounded font-black">{networkInfo.ip}:{networkInfo.port}</code>
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={() => {
+                      navigator.clipboard.writeText(`${effectiveBaseUrl}/menu?table=1`);
+                      setCopiedUrlToast(true);
+                      setTimeout(() => setCopiedUrlToast(false), 2500);
+                    }}
+                    className="text-xs font-black bg-white text-orange-700 px-3 py-1.5 rounded-xl shadow-sm hover:bg-orange-50 active:scale-95 flex items-center gap-1.5"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    {copiedUrlToast ? 'Copied Table 1 URL!' : 'Copy Mobile Link'}
+                  </button>
+                </div>
+
+                {/* Editable Base URL Box */}
+                <div className="bg-white/10 backdrop-blur-sm border border-white/20 rounded-2xl p-3 flex flex-col sm:flex-row items-center gap-3">
+                  <span className="text-xs font-bold whitespace-nowrap text-white/90">
+                    Server IP / Base URL for Standees:
+                  </span>
+                  <input
+                    type="text"
+                    value={customBaseUrl}
+                    onChange={(e) => setCustomBaseUrl(e.target.value)}
+                    placeholder="http://192.168.1.100:3000"
+                    className="flex-1 w-full bg-white text-slate-900 text-xs font-mono font-bold px-3 py-2 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-300 shadow-inner"
+                  />
+                  <button
+                    onClick={() => setCustomBaseUrl(networkInfo.baseUrl)}
+                    className="text-xs font-bold bg-white/20 hover:bg-white/30 text-white px-3 py-2 rounded-xl transition-all whitespace-nowrap"
+                  >
+                    Reset to Detected LAN IP
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-white/80">
+                  💡 <strong>Tip for Restaurant Owner:</strong> Customer phones connected to your restaurant's Wi-Fi will open the menu from this address. Make sure Port 3000 is allowed in your Windows Firewall.
+                </p>
+              </div>
+
               {/* Grid of Standee Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
                 {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((tbl) => {
-                  const targetUrl = `${originUrl || 'http://localhost:3000'}/menu?table=${tbl}`;
+                  const targetUrl = `${effectiveBaseUrl}/menu?table=${tbl}`;
 
                   return (
                     <div
                       key={tbl}
                       className="bg-white rounded-3xl border border-slate-200 shadow-elevated p-6 flex flex-col items-center text-center relative overflow-hidden"
                     >
-                      {/* Top Branding Header */}
                       <div className="w-full pb-3 border-b border-orange-100 mb-4">
                         <span className="text-[10px] font-black uppercase tracking-widest text-orange-600">
                           {settings.name}
@@ -1305,7 +1466,6 @@ export default function AdminPage() {
                         </h3>
                       </div>
 
-                      {/* Scannable QR Code Canvas */}
                       <div className="p-3 bg-white border-2 border-orange-500/20 rounded-2xl shadow-inner mb-4">
                         <QRCodeCanvas
                           id={`standee-qr-${tbl}`}
@@ -1316,13 +1476,11 @@ export default function AdminPage() {
                         />
                       </div>
 
-                      {/* Instructions */}
                       <p className="text-xs font-black text-slate-800">Scan to View Menu & Order</p>
-                      <p className="text-[10px] text-slate-400 mt-0.5">
-                        No app required • Instant camera scan
+                      <p className="text-[10px] text-slate-400 mt-0.5 truncate max-w-[200px]" title={targetUrl}>
+                        {targetUrl}
                       </p>
 
-                      {/* Action buttons */}
                       <div className="w-full mt-5 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
                         <button
                           onClick={() => downloadStandeePNG(tbl)}
@@ -1353,11 +1511,10 @@ export default function AdminPage() {
               <div>
                 <h2 className="text-xl font-black text-slate-900">Live Restaurant Performance</h2>
                 <p className="text-xs text-slate-500">
-                  Dynamic KPIs calculated in real time from all table orders
+                  Dynamic KPIs calculated in real time from all table orders stored in SQLite
                 </p>
               </div>
 
-              {/* KPI Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-card">
                   <div className="flex items-center justify-between text-slate-400 mb-2">
@@ -1400,9 +1557,7 @@ export default function AdminPage() {
                 </div>
               </div>
 
-              {/* Two Column Section: Top Selling Leaderboard + Order Status Breakdown */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* Top Selling Leaderboard */}
                 <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-card">
                   <h3 className="text-sm font-black text-slate-900 mb-3 flex items-center gap-2">
                     <Sparkles className="w-4 h-4 text-amber-500" /> Top Selling Dishes Leaderboard
@@ -1429,7 +1584,6 @@ export default function AdminPage() {
                   )}
                 </div>
 
-                {/* Order Status Breakdown */}
                 <div className="bg-white rounded-2xl p-5 border border-slate-200 shadow-card">
                   <h3 className="text-sm font-black text-slate-900 mb-4">Live Order Pipeline Breakdown</h3>
                   <div className="space-y-3">
@@ -1498,21 +1652,69 @@ export default function AdminPage() {
             </div>
           )}
 
-          {/* TAB 6: OPERATIONS & STAFF */}
+          {/* TAB 6: OPERATIONS, OFFLINE BACKUP & STAFF */}
           {activeTab === 'settings' && (
             <div className="space-y-6 max-w-4xl">
               <div>
-                <h2 className="text-xl font-black text-slate-900">Restaurant Operations & Staff</h2>
+                <h2 className="text-xl font-black text-slate-900">Restaurant Operations & Data Management</h2>
                 <p className="text-xs text-slate-500">
-                  Update restaurant name, merchant UPI ID, GST percentage, and staff duty roster
+                  Offline SQLite database backup, Excel/Tally sales export, PIN security, and restaurant configuration
                 </p>
+              </div>
+
+              {/* OFFLINE DATA EXPORT & BACKUP CARD */}
+              <div className="bg-gradient-to-r from-slate-900 to-slate-800 text-white rounded-3xl p-6 shadow-xl border border-slate-700">
+                <div className="flex items-center justify-between flex-wrap gap-4">
+                  <div>
+                    <span className="text-[10px] font-black uppercase tracking-wider text-orange-400">
+                      100% Offline Local Persistence
+                    </span>
+                    <h3 className="text-lg font-black text-white mt-0.5">
+                      Daily Data Backup & Tally/Excel Reports
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-1 max-w-xl">
+                      Save complete snapshots of your orders, menu, and revenue. Files download directly to your laptop for safe record-keeping without any cloud reliance.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <a
+                      href="/api/backup"
+                      download
+                      className="py-2.5 px-4 bg-orange-600 hover:bg-orange-700 text-white font-extrabold text-xs rounded-xl shadow-pop transition-all flex items-center gap-2 active:scale-95"
+                    >
+                      <DbIcon className="w-4 h-4" />
+                      <span>Download Daily Backup (JSON)</span>
+                    </a>
+
+                    <a
+                      href="/api/reports/sales"
+                      download
+                      className="py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-md transition-all flex items-center gap-2 active:scale-95"
+                    >
+                      <FileSpreadsheet className="w-4 h-4" />
+                      <span>Download Sales Report (CSV)</span>
+                    </a>
+                  </div>
+                </div>
               </div>
 
               {/* Settings Form */}
               <div className="bg-white rounded-2xl p-6 border border-slate-200 shadow-card">
-                <h3 className="text-sm font-black text-slate-900 mb-4 flex items-center gap-2">
-                  <Settings className="w-4 h-4 text-orange-600" /> Restaurant Details & Payment Configuration
-                </h3>
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                    <Settings className="w-4 h-4 text-orange-600" /> Restaurant Details & Payment Configuration
+                  </h3>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowPinChangeModal(true)}
+                    className="py-1.5 px-3 bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-xs rounded-xl flex items-center gap-1.5 transition-all"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-orange-600" />
+                    <span>Change 4-Digit PIN</span>
+                  </button>
+                </div>
 
                 <form onSubmit={handleSaveSettings} className="space-y-4">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1579,7 +1781,7 @@ export default function AdminPage() {
                   <div className="flex items-center justify-between pt-2">
                     {settingsSavedToast ? (
                       <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
-                        <Check className="w-4 h-4" /> Changes saved successfully!
+                        <Check className="w-4 h-4" /> Changes saved to local SQLite database!
                       </span>
                     ) : (
                       <span className="text-[11px] text-slate-400">
@@ -1652,7 +1854,6 @@ export default function AdminPage() {
       {selectedTableForBill && billModalData && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
           <div className="w-full max-w-lg bg-white rounded-3xl p-6 shadow-2xl animate-in zoom-in-95 duration-200 max-h-[90vh] flex flex-col">
-            {/* Modal Header */}
             <div className="flex items-center justify-between border-b pb-3 mb-3">
               <div>
                 <span className="text-[10px] font-black uppercase tracking-wider text-orange-600">
@@ -1673,9 +1874,7 @@ export default function AdminPage() {
               </button>
             </div>
 
-            {/* Modal Content Scrollable */}
             <div className="flex-1 overflow-y-auto space-y-4 pr-1">
-              {/* Aggregated Items Table */}
               <div className="bg-slate-50 rounded-2xl p-3 border border-slate-200 text-xs space-y-2">
                 <p className="font-extrabold text-slate-700 text-[11px] uppercase tracking-wider">
                   Itemized Order Summary
@@ -1693,14 +1892,12 @@ export default function AdminPage() {
                 </div>
               </div>
 
-              {/* Discount Input & Math Breakdown */}
               <div className="bg-white rounded-2xl p-4 border border-slate-200 space-y-2 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="text-slate-600 font-bold">Subtotal:</span>
                   <span className="font-black text-slate-900">₹{billModalData.subtotal}</span>
                 </div>
 
-                {/* Editable Discount Percentage */}
                 <div className="flex items-center justify-between py-1 border-y border-dashed border-slate-200">
                   <span className="text-slate-600 font-bold flex items-center gap-1">
                     Special Discount (%):
@@ -1737,7 +1934,6 @@ export default function AdminPage() {
                 </div>
               </div>
 
-              {/* Dynamic UPI Payment QR Code Section */}
               <div className="bg-gradient-to-br from-orange-50 to-amber-50 rounded-2xl p-4 border border-orange-200 flex flex-col items-center text-center">
                 <span className="text-[11px] font-black uppercase tracking-wider text-orange-800 mb-1">
                   Instant UPI Payment QR
@@ -1746,7 +1942,6 @@ export default function AdminPage() {
                   Scan with GPay, PhonePe, Paytm, or BHIM to pay ₹{billModalData.grandTotal}
                 </p>
 
-                {/* Scannable Dynamic UPI QR Code */}
                 <div className="p-3 bg-white border-2 border-orange-500 rounded-2xl shadow-md mb-2">
                   <QRCodeCanvas
                     value={billModalData.upiUri}
@@ -1756,14 +1951,12 @@ export default function AdminPage() {
                   />
                 </div>
 
-                {/* Display UPI Deep Link info */}
                 <p className="text-[10px] text-slate-500 font-mono break-all px-2">
                   Merchant: {billModalData.upiId} • Table {billModalData.tableNumber}
                 </p>
               </div>
             </div>
 
-            {/* Modal Footer Actions */}
             <div className="pt-3 border-t mt-3 flex items-center gap-3">
               <button
                 onClick={() => window.print()}
@@ -1779,6 +1972,94 @@ export default function AdminPage() {
                 <Check className="w-4 h-4" /> Mark Paid & Free Table
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* CHANGE PIN MODAL */}
+      {showPinChangeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+          <div className="w-full max-w-sm bg-white rounded-3xl p-6 shadow-2xl animate-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between border-b pb-3 mb-4">
+              <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-orange-600" /> Change POS PIN
+              </h3>
+              <button
+                onClick={() => setShowPinChangeModal(false)}
+                className="w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center text-slate-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleChangePin} className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Current PIN</label>
+                <input
+                  type="password"
+                  maxLength={4}
+                  required
+                  value={pinChangeForm.currentPin}
+                  onChange={(e) => setPinChangeForm({ ...pinChangeForm, currentPin: e.target.value })}
+                  placeholder="••••"
+                  className="w-full text-center tracking-widest text-sm bg-slate-50 border border-slate-200 rounded-xl p-2.5 focus:outline-none focus:ring-2 focus:ring-orange-500 font-black"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">New 4-Digit PIN</label>
+                <input
+                  type="password"
+                  maxLength={4}
+                  required
+                  value={pinChangeForm.newPin}
+                  onChange={(e) => setPinChangeForm({ ...pinChangeForm, newPin: e.target.value })}
+                  placeholder="••••"
+                  className="w-full text-center tracking-widest text-sm bg-slate-50 border border-slate-200 rounded-xl p-2.5 focus:outline-none focus:ring-2 focus:ring-orange-500 font-black"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Confirm New PIN</label>
+                <input
+                  type="password"
+                  maxLength={4}
+                  required
+                  value={pinChangeForm.confirmPin}
+                  onChange={(e) => setPinChangeForm({ ...pinChangeForm, confirmPin: e.target.value })}
+                  placeholder="••••"
+                  className="w-full text-center tracking-widest text-sm bg-slate-50 border border-slate-200 rounded-xl p-2.5 focus:outline-none focus:ring-2 focus:ring-orange-500 font-black"
+                />
+              </div>
+
+              {pinChangeError && (
+                <p className="text-xs font-bold text-rose-600 flex items-center gap-1">
+                  <AlertTriangle className="w-3.5 h-3.5" /> {pinChangeError}
+                </p>
+              )}
+
+              {pinChangeSuccess && (
+                <p className="text-xs font-bold text-emerald-600 flex items-center gap-1">
+                  <Check className="w-3.5 h-3.5" /> PIN updated successfully!
+                </p>
+              )}
+
+              <div className="pt-3 border-t flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPinChangeModal(false)}
+                  className="py-2 px-3 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="py-2 px-4 rounded-xl text-xs font-black text-white bg-orange-600 hover:bg-orange-700 shadow-pop"
+                >
+                  Save New PIN
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -1971,7 +2252,7 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* PRINTABLE THERMAL RECEIPT CONTAINER (Visible only in @media print) */}
+      {/* PRINTABLE THERMAL RECEIPT CONTAINER */}
       {billModalData && (
         <div id="printable-receipt" className="hidden">
           <div style={{ textAlign: 'center', marginBottom: '10px' }}>
