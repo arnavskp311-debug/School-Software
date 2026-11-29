@@ -46,5 +46,9 @@ desktop.ini
 *.log
 logs/
 
+# Uploads
+backend/uploads/
+uploads/
+
 # Alembic
 backend/alembic.ini

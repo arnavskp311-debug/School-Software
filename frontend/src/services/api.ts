@@ -9,6 +9,10 @@ import type {
   ActivityItem,
   NotificationItem,
   GlobalSearchResponse,
+  Enquiry,
+  AdmissionApplication,
+  AdmissionDocument,
+  AdmissionDashboardSummary,
 } from "../types";
 
 const BASE_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
@@ -45,8 +49,9 @@ async function request<T>(
   options: RequestInit = {},
   requireAuth = true
 ): Promise<T> {
+  const isFormData = options.body instanceof FormData;
   const headers: Record<string, string> = {
-    "Content-Type": "application/json",
+    ...(isFormData ? {} : { "Content-Type": "application/json" }),
     ...(options.headers as Record<string, string>),
   };
 
@@ -118,6 +123,97 @@ export const dashboardApi = {
 
   search: (q: string): Promise<GlobalSearchResponse> =>
     request<GlobalSearchResponse>(`/api/dashboard/search?q=${encodeURIComponent(q)}`),
+};
+
+// ── Admission & Enquiry API ───────────────────────────────────────────────────
+
+export const admissionApi = {
+  getSummary: (): Promise<AdmissionDashboardSummary> =>
+    request<AdmissionDashboardSummary>("/api/admissions/dashboard/summary"),
+
+  getEnquiries: (params: { skip?: number; limit?: number; status?: string; interested_class?: string; search?: string } = {}): Promise<Enquiry[]> => {
+    const q = new URLSearchParams();
+    if (params.skip !== undefined) q.append("skip", String(params.skip));
+    if (params.limit !== undefined) q.append("limit", String(params.limit));
+    if (params.status) q.append("status", params.status);
+    if (params.interested_class) q.append("interested_class", params.interested_class);
+    if (params.search) q.append("search", params.search);
+    return request<Enquiry[]>(`/api/admissions/enquiries?${q.toString()}`);
+  },
+
+  createEnquiry: (data: Partial<Enquiry>): Promise<Enquiry> =>
+    request<Enquiry>("/api/admissions/enquiries", { method: "POST", body: JSON.stringify(data) }),
+
+  getEnquiry: (id: number): Promise<Enquiry> =>
+    request<Enquiry>(`/api/admissions/enquiries/${id}`),
+
+  updateEnquiry: (id: number, data: Partial<Enquiry>): Promise<Enquiry> =>
+    request<Enquiry>(`/api/admissions/enquiries/${id}`, { method: "PUT", body: JSON.stringify(data) }),
+
+  convertEnquiry: (id: number): Promise<AdmissionApplication> =>
+    request<AdmissionApplication>(`/api/admissions/enquiries/${id}/convert`, { method: "POST" }),
+
+  getApplications: (params: { skip?: number; limit?: number; status?: string; requested_class?: string; search?: string } = {}): Promise<AdmissionApplication[]> => {
+    const q = new URLSearchParams();
+    if (params.skip !== undefined) q.append("skip", String(params.skip));
+    if (params.limit !== undefined) q.append("limit", String(params.limit));
+    if (params.status) q.append("status", params.status);
+    if (params.requested_class) q.append("requested_class", params.requested_class);
+    if (params.search) q.append("search", params.search);
+    return request<AdmissionApplication[]>(`/api/admissions/applications?${q.toString()}`);
+  },
+
+  createApplication: (data: Partial<AdmissionApplication>): Promise<AdmissionApplication> =>
+    request<AdmissionApplication>("/api/admissions/applications", { method: "POST", body: JSON.stringify(data) }),
+
+  getApplication: (id: number): Promise<AdmissionApplication> =>
+    request<AdmissionApplication>(`/api/admissions/applications/${id}`),
+
+  updateApplication: (id: number, data: Partial<AdmissionApplication>): Promise<AdmissionApplication> =>
+    request<AdmissionApplication>(`/api/admissions/applications/${id}`, { method: "PUT", body: JSON.stringify(data) }),
+
+  submitApplication: (id: number): Promise<AdmissionApplication> =>
+    request<AdmissionApplication>(`/api/admissions/applications/${id}/submit`, { method: "POST" }),
+
+  uploadDocument: (appId: number, documentType: string, file: File): Promise<AdmissionDocument> => {
+    const formData = new FormData();
+    formData.append("document_type", documentType);
+    formData.append("file", file);
+    return request<AdmissionDocument>(`/api/admissions/applications/${appId}/documents`, {
+      method: "POST",
+      body: formData,
+    });
+  },
+
+  verifyDocument: (docId: number, remarks?: string): Promise<AdmissionDocument> =>
+    request<AdmissionDocument>(`/api/admissions/documents/${docId}/verify`, {
+      method: "POST",
+      body: JSON.stringify({ remarks }),
+    }),
+
+  rejectDocument: (docId: number, reason: string): Promise<AdmissionDocument> =>
+    request<AdmissionDocument>(`/api/admissions/documents/${docId}/reject`, {
+      method: "POST",
+      body: JSON.stringify({ rejection_reason: reason }),
+    }),
+
+  approveApplication: (appId: number, approvalReason: string = "All criteria and documents verified."): Promise<{ status: string; admission_number: string; student_id: number }> =>
+    request<{ status: string; admission_number: string; student_id: number }>(`/api/admissions/applications/${appId}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ approval_reason: approvalReason }),
+    }),
+
+  rejectApplication: (appId: number, reason: string): Promise<AdmissionApplication> =>
+    request<AdmissionApplication>(`/api/admissions/applications/${appId}/reject`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+
+  requestCorrection: (appId: number, reason: string): Promise<AdmissionApplication> =>
+    request<AdmissionApplication>(`/api/admissions/applications/${appId}/request-correction`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
 };
 
 // ── Health ────────────────────────────────────────────────────────────────────

@@ -33,7 +33,15 @@ class Permission(str, Enum):
     # Admissions
     ADMISSIONS_VIEW = "admissions.view"
     ADMISSIONS_CREATE = "admissions.create"
+    ADMISSIONS_UPDATE = "admissions.update"
+    ADMISSIONS_DELETE = "admissions.delete"
+    ADMISSIONS_SUBMIT = "admissions.submit"
+    ADMISSIONS_REVIEW = "admissions.review"
     ADMISSIONS_APPROVE = "admissions.approve"
+    ADMISSIONS_REJECT = "admissions.reject"
+    ADMISSIONS_VERIFY_DOCS = "admissions.verify_documents"
+    ADMISSIONS_DOWNLOAD_DOCS = "admissions.download_documents"
+    ADMISSIONS_VIEW_REPORTS = "admissions.view_reports"
 
     # Attendance
     ATTENDANCE_VIEW = "attendance.view"
@@ -90,7 +98,10 @@ ROLE_PERMISSIONS: dict[Role, FrozenSet[Permission]] = {
     Role.PRINCIPAL: frozenset({
         Permission.DASHBOARD_VIEW,
         Permission.STUDENTS_VIEW, Permission.STUDENTS_UPDATE,
-        Permission.ADMISSIONS_VIEW, Permission.ADMISSIONS_APPROVE,
+        Permission.ADMISSIONS_VIEW, Permission.ADMISSIONS_CREATE, Permission.ADMISSIONS_UPDATE,
+        Permission.ADMISSIONS_SUBMIT, Permission.ADMISSIONS_REVIEW, Permission.ADMISSIONS_APPROVE,
+        Permission.ADMISSIONS_REJECT, Permission.ADMISSIONS_VERIFY_DOCS, Permission.ADMISSIONS_DOWNLOAD_DOCS,
+        Permission.ADMISSIONS_VIEW_REPORTS,
         Permission.ATTENDANCE_VIEW,
         Permission.ACADEMICS_VIEW, Permission.ACADEMICS_MANAGE,
         Permission.EXAMS_VIEW, Permission.EXAMS_MANAGE,
@@ -107,7 +118,10 @@ ROLE_PERMISSIONS: dict[Role, FrozenSet[Permission]] = {
     Role.ADMIN: frozenset({
         Permission.DASHBOARD_VIEW,
         Permission.STUDENTS_VIEW, Permission.STUDENTS_CREATE, Permission.STUDENTS_UPDATE,
-        Permission.ADMISSIONS_VIEW, Permission.ADMISSIONS_CREATE, Permission.ADMISSIONS_APPROVE,
+        Permission.ADMISSIONS_VIEW, Permission.ADMISSIONS_CREATE, Permission.ADMISSIONS_UPDATE,
+        Permission.ADMISSIONS_DELETE, Permission.ADMISSIONS_SUBMIT, Permission.ADMISSIONS_REVIEW,
+        Permission.ADMISSIONS_APPROVE, Permission.ADMISSIONS_REJECT, Permission.ADMISSIONS_VERIFY_DOCS,
+        Permission.ADMISSIONS_DOWNLOAD_DOCS, Permission.ADMISSIONS_VIEW_REPORTS,
         Permission.ATTENDANCE_VIEW,
         Permission.ACADEMICS_VIEW, Permission.ACADEMICS_MANAGE,
         Permission.EXAMS_VIEW,

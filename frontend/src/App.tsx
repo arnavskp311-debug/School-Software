@@ -10,6 +10,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { Forbidden } from "./pages/Forbidden";
 import { ProfilePage } from "./pages/ProfilePage";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
+import { AdmissionsPage } from "./pages/admissions/AdmissionsPage";
 import "./styles/index.css";
 
 export default function App() {
@@ -29,10 +30,10 @@ export default function App() {
                 <Route path="/dashboard" element={<DashboardPage />} />
                 <Route path="/profile" element={<ProfilePage />} />
 
-                {/* Module Placeholders (Permission Gated) */}
+                {/* Admissions Module */}
                 <Route element={<ProtectedRoute requiredPermission="admissions.view" />}>
-                  <Route path="/admissions" element={<PlaceholderPage />} />
-                  <Route path="/admissions/*" element={<PlaceholderPage />} />
+                  <Route path="/admissions" element={<AdmissionsPage />} />
+                  <Route path="/admissions/*" element={<AdmissionsPage />} />
                 </Route>
 
                 <Route element={<ProtectedRoute requiredPermission="students.view" />}>
