@@ -1187,13 +1187,27 @@ export default function AdminPage() {
               {/* 10-Table Grid */}
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
                 {tables.map((table) => {
+                  // Count all unpaid orders (pending, preparing, served)
                   const tableOrders = orders.filter(
-                    (o) => o.tableNumber === table.tableNumber && o.status !== 'paid'
+                    (o) =>
+                      o.tableNumber === table.tableNumber &&
+                      (o.status === 'pending' || o.status === 'preparing' || o.status === 'served') &&
+                      o.paymentStatus !== 'paid'
                   );
-                  const isOccupied = tableOrders.length > 0 || table.status === 'occupied';
-                  const isBillReq = table.billRequested;
+                  const isBillReq = table.billRequested || table.status === 'bill_requested';
                   const isWaiterAlert = table.waiterCalled;
-                  const isUtrReview = table.paymentStatus === 'under_review' && table.activeUtr;
+                  const isUtrReview = table.paymentStatus === 'under_review' && Boolean(table.activeUtr);
+                  const hasActiveOrdersOrBill =
+                    tableOrders.length > 0 ||
+                    table.status === 'occupied' ||
+                    isBillReq ||
+                    isUtrReview ||
+                    (table.currentBill || 0) > 0;
+                  const isOccupied = hasActiveOrdersOrBill;
+                  const activeTicketCount =
+                    tableOrders.length > 0
+                      ? tableOrders.length
+                      : ((table.currentBill || 0) > 0 || isBillReq ? 1 : 0);
 
                   let cardBorder = 'border-slate-200 hover:border-orange-300';
                   let headerBg = 'bg-slate-50 text-slate-700';
@@ -1216,7 +1230,7 @@ export default function AdminPage() {
                     <div
                       key={table.tableNumber}
                       onClick={() => {
-                        if (isOccupied || isBillReq) {
+                        if (hasActiveOrdersOrBill) {
                           handleOpenBillModal(table.tableNumber, 0);
                         }
                       }}
@@ -1261,13 +1275,13 @@ export default function AdminPage() {
                             </div>
                           )}
 
-                          {isOccupied ? (
+                          {hasActiveOrdersOrBill ? (
                             <div>
                               <p className="text-lg font-black text-slate-900">
                                 ₹{table.currentBill || 0}
                               </p>
                               <p className="text-[11px] text-slate-500 font-semibold">
-                                {tableOrders.length} active ticket{tableOrders.length > 1 ? 's' : ''}
+                                {activeTicketCount} active ticket{activeTicketCount !== 1 ? 's' : ''}
                               </p>
                             </div>
                           ) : (
@@ -1288,13 +1302,15 @@ export default function AdminPage() {
                             <Check className="w-3.5 h-3.5" />
                             <span>Verify UTR</span>
                           </button>
-                        ) : isOccupied ? (
+                        ) : hasActiveOrdersOrBill ? (
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
                               handleOpenBillModal(table.tableNumber, 0);
                             }}
-                            className="w-full py-1.5 bg-orange-600 hover:bg-orange-700 text-white font-extrabold text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-1"
+                            className={`w-full py-1.5 text-white font-extrabold text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-1 ${
+                              isBillReq ? 'bg-purple-600 hover:bg-purple-700' : 'bg-orange-600 hover:bg-orange-700'
+                            }`}
                           >
                             <Receipt className="w-3.5 h-3.5" />
                             <span>Bill & UPI</span>

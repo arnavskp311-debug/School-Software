@@ -634,10 +634,11 @@ export function getTables(): TableInfo[] {
 
   return rows.map((t) => {
     const activeOrders = db.prepare("SELECT total_amount FROM orders WHERE table_number = ? AND status != 'paid'").all(t.table_number) as { total_amount: number }[];
-    const currentBill = activeOrders.reduce((sum, o) => sum + o.total_amount, 0);
+    const calculatedBill = activeOrders.reduce((sum, o) => sum + o.total_amount, 0);
+    const currentBill = calculatedBill > 0 ? calculatedBill : (t.current_bill || 0);
 
     let status: any = t.status;
-    if (activeOrders.length > 0) {
+    if (activeOrders.length > 0 || currentBill > 0 || t.bill_requested) {
       status = t.bill_requested ? 'bill_requested' : 'occupied';
     } else if (!t.waiter_called && !t.bill_requested) {
       status = 'available';
@@ -717,7 +718,12 @@ export function generateBillData(tableNumber: number, discountPercentage = 0): B
   }
 
   const itemsAggregated = Array.from(itemMap.values());
-  const subtotal = itemsAggregated.reduce((sum, item) => sum + item.amount, 0);
+  let subtotal = itemsAggregated.reduce((sum, item) => sum + item.amount, 0);
+
+  const tableRow = db.prepare('SELECT * FROM tables WHERE table_number = ?').get(tableNumber) as any;
+  if (subtotal === 0 && tableRow && tableRow.current_bill > 0) {
+    subtotal = tableRow.current_bill;
+  }
 
   const discountAmount = Math.round((subtotal * discountPercentage) / 100);
   const taxableAmount = Math.max(0, subtotal - discountAmount);
@@ -727,8 +733,6 @@ export function generateBillData(tableNumber: number, discountPercentage = 0): B
 
   const encodedName = encodeURIComponent(settings.name);
   const upiUri = `upi://pay?pa=${activeUpi.vpa}&pn=${encodedName}&am=${grandTotal}&cu=INR&tn=Table_${tableNumber}_Bill`;
-
-  const tableRow = db.prepare('SELECT * FROM tables WHERE table_number = ?').get(tableNumber) as any;
 
   return {
     tableNumber,
@@ -820,8 +824,8 @@ export function submitUtr(tableNumber: number, utrNumber: string): { success: bo
   if (!table) return { success: false, error: 'Table not found' };
 
   const activeOrders = db.prepare("SELECT * FROM orders WHERE table_number = ? AND status != 'paid'").all(tableNumber) as any[];
-  if (activeOrders.length === 0) {
-    return { success: false, error: 'No active orders found for this table' };
+  if (activeOrders.length === 0 && (!table.current_bill || table.current_bill === 0)) {
+    return { success: false, error: 'No active orders or bill found for this table' };
   }
 
   const activeVpa = getActiveUpiAccount().vpa;
