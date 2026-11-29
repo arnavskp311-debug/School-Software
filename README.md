@@ -152,7 +152,7 @@ Frontend routes and navigation items dynamically adapt based on the authenticate
 
 ## Running Tests
 
-### Backend Unit & Integration Tests (13 tests)
+### Backend Unit & Integration Tests (25 tests)
 ```powershell
 cd backend
 $env:PYTHONPATH = "C:\Users\DAV-3\Desktop\Project\school-erp\backend"
@@ -174,9 +174,9 @@ npm run build
 |---|---|---|---|
 | **Day 1** | Project Scaffold & Core Setup | ✅ Done | FastAPI + SQLite, Vite + React + Tailwind, /health endpoint, clean layout |
 | **Day 2** | Auth, RBAC & Premium UI Shell | ✅ Done | JWT Auth, 9 Roles, 25+ Permissions, Login page, Protected routes, UI components |
-| **Day 3** | Student Admission & Information System (SIS) | Planned | Student profiles, enrollments, documents, search |
-| **Day 4** | Academic Structure (Classes, Sections, Subjects) | Planned | CBSE curriculum structure, class allotments |
-| **Day 5** | Daily Attendance Register | Planned | 1-click bulk attendance, monthly registers |
+| **Day 3** | Professional Dashboard & Navigation | ✅ Done | Role-based Dashboards (Admin, Principal, Teacher, Accountant), SVG Charts, Global Search (Ctrl+K), Notifications |
+| **Day 4** | Student Admission & Information System (SIS) | Planned | Student profiles, enrollments, documents, search |
+| **Day 5** | Academic Structure & Attendance Register | Planned | CBSE curriculum, classes, 1-click bulk attendance |
 | **Day 6** | Exam & Marks Entry Module | Planned | Class 3-7 marksheets, CBSE grading scale |
 | **Day 7** | CBSE Report Card Generator | Planned | Printable PDF report cards |
 | **Day 8** | Fees Counter & Receipt Ledger | Planned | Live receipt numbering, fee vouchers, heads |

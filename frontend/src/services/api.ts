@@ -1,12 +1,21 @@
-// API service layer — typed, centralized
+// Typed HTTP client for the Smart School ERP backend
 
-import type { CurrentUser, TokenResponse } from "../types";
+import type {
+  CurrentUser,
+  TokenResponse,
+  DashboardSummaryResponse,
+  AttendanceTrendResponse,
+  FeeCollectionResponse,
+  ActivityItem,
+  NotificationItem,
+  GlobalSearchResponse,
+} from "../types";
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
+const BASE_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
 
-// ── Token storage ─────────────────────────────────────────────────────────────
+// ── Token management ──────────────────────────────────────────────────────────
 
-const TOKEN_KEY = "erp_access_token";
+const TOKEN_KEY = "school_erp_token";
 
 export const tokenStorage = {
   get: (): string | null => localStorage.getItem(TOKEN_KEY),
@@ -14,47 +23,52 @@ export const tokenStorage = {
   clear: (): void => localStorage.removeItem(TOKEN_KEY),
 };
 
-// ── API Error type ────────────────────────────────────────────────────────────
+// ── Error handling ───────────────────────────────────────────────────────────
 
-export type ApiError = {
+export interface CustomApiError extends Error {
   status: number;
-  message: string;
-};
+  detail: string;
+}
 
-function makeApiError(status: number, detail: string): Error & ApiError {
-  const err = new Error(detail) as Error & ApiError;
+export function makeApiError(status: number, detail: string): CustomApiError {
+  const err = new Error(detail) as CustomApiError;
+  err.name = "ApiError";
   err.status = status;
+  err.detail = detail;
   return err;
 }
 
-// ── Core fetch wrapper ────────────────────────────────────────────────────────
+// ── Fetch wrapper ─────────────────────────────────────────────────────────────
 
 async function request<T>(
   path: string,
   options: RequestInit = {},
-  withAuth = true
+  requireAuth = true
 ): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...(options.headers as Record<string, string>),
   };
 
-  if (withAuth) {
+  if (requireAuth) {
     const token = tokenStorage.get();
     if (token) {
       headers["Authorization"] = `Bearer ${token}`;
     }
   }
 
-  const res = await fetch(`${BASE_URL}${path}`, { ...options, headers });
+  const res = await fetch(`${BASE_URL}${path}`, {
+    ...options,
+    headers,
+  });
 
   if (!res.ok) {
-    let detail = `HTTP ${res.status}`;
+    let detail = `Request failed: ${res.status} ${res.statusText}`;
     try {
-      const body = await res.json();
-      detail = body.detail ?? detail;
+      const data = await res.json();
+      if (data?.detail) detail = data.detail;
     } catch {
-      // non-JSON error body
+      // ignore non-JSON error bodies
     }
     throw makeApiError(res.status, detail);
   }
@@ -76,6 +90,34 @@ export const authApi = {
   me: (): Promise<CurrentUser> => request<CurrentUser>("/api/auth/me"),
 
   logout: (): Promise<void> => request<void>("/api/auth/logout", { method: "POST" }),
+};
+
+// ── Dashboard API ─────────────────────────────────────────────────────────────
+
+export const dashboardApi = {
+  getSummary: (): Promise<DashboardSummaryResponse> =>
+    request<DashboardSummaryResponse>("/api/dashboard/summary"),
+
+  getAttendance: (period: string = "month"): Promise<AttendanceTrendResponse> =>
+    request<AttendanceTrendResponse>(`/api/dashboard/attendance?period=${period}`),
+
+  getFees: (period: string = "month"): Promise<FeeCollectionResponse> =>
+    request<FeeCollectionResponse>(`/api/dashboard/fees?period=${period}`),
+
+  getActivities: (limit: number = 10): Promise<ActivityItem[]> =>
+    request<ActivityItem[]>(`/api/dashboard/activities?limit=${limit}`),
+
+  getNotifications: (): Promise<NotificationItem[]> =>
+    request<NotificationItem[]>("/api/dashboard/notifications"),
+
+  markNotificationRead: (id: string): Promise<void> =>
+    request<void>(`/api/dashboard/notifications/${id}/read`, { method: "POST" }),
+
+  markAllNotificationsRead: (): Promise<void> =>
+    request<void>("/api/dashboard/notifications/mark-all-read", { method: "POST" }),
+
+  search: (q: string): Promise<GlobalSearchResponse> =>
+    request<GlobalSearchResponse>(`/api/dashboard/search?q=${encodeURIComponent(q)}`),
 };
 
 // ── Health ────────────────────────────────────────────────────────────────────

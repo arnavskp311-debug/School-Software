@@ -1,92 +1,280 @@
-// Role-aware Sidebar
+// Premium Dark Navy Sidebar matching commercial ERP design
 
+import { useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
-import { X } from "lucide-react";
+import {
+  LayoutDashboard,
+  UserPlus,
+  Users,
+  GraduationCap,
+  ClipboardList,
+  BookOpen,
+  IndianRupee,
+  UserCheck,
+  Bus,
+  BookMarked,
+  MessageSquare,
+  BarChart3,
+  Settings,
+  ChevronDown,
+  ChevronRight,
+  Calendar,
+  X,
+  Award,
+} from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
-import { NAV_ITEMS } from "../../config/navigation";
-import { Badge } from "../ui/Badge";
-import type { UserRole } from "../../types";
+import type { Permission } from "../../types";
 
 interface SidebarProps {
   mobileOpen: boolean;
   onClose: () => void;
 }
 
-const roleLabels: Record<UserRole, { label: string; variant: "default" | "success" | "warning" | "danger" | "info" | "neutral" }> = {
-  SUPER_ADMIN:       { label: "Super Admin",       variant: "danger"  },
-  PRINCIPAL:         { label: "Principal",          variant: "info"    },
-  ADMIN:             { label: "Admin",              variant: "default" },
-  TEACHER:           { label: "Teacher",            variant: "success" },
-  ACCOUNTANT:        { label: "Accountant",         variant: "warning" },
-  LIBRARIAN:         { label: "Librarian",          variant: "neutral" },
-  TRANSPORT_MANAGER: { label: "Transport Mgr",      variant: "neutral" },
-  PARENT:            { label: "Parent",             variant: "neutral" },
-  STUDENT:           { label: "Student",            variant: "neutral" },
-};
+interface NavMenuItem {
+  key: string;
+  label: string;
+  icon: React.ElementType;
+  path: string;
+  requiredPermission: Permission;
+  children?: { label: string; path: string }[];
+}
+
+const SIDEBAR_ITEMS: NavMenuItem[] = [
+  {
+    key: "dashboard",
+    label: "Dashboard",
+    icon: LayoutDashboard,
+    path: "/",
+    requiredPermission: "dashboard.view",
+  },
+  {
+    key: "admissions",
+    label: "Admissions",
+    icon: UserPlus,
+    path: "/admissions",
+    requiredPermission: "admissions.view",
+    children: [
+      { label: "New Admission Desk", path: "/admissions" },
+      { label: "Admission Enquiries", path: "/admissions/enquiries" },
+    ],
+  },
+  {
+    key: "students",
+    label: "Students",
+    icon: Users,
+    path: "/students",
+    requiredPermission: "students.view",
+    children: [
+      { label: "Student Directory", path: "/students" },
+      { label: "Roll Allocations", path: "/students/rolls" },
+    ],
+  },
+  {
+    key: "academics",
+    label: "Academics",
+    icon: GraduationCap,
+    path: "/academics",
+    requiredPermission: "academics.view",
+    children: [
+      { label: "Classes & Sections", path: "/academics" },
+      { label: "Subject Mapping", path: "/academics/subjects" },
+    ],
+  },
+  {
+    key: "attendance",
+    label: "Attendance",
+    icon: ClipboardList,
+    path: "/attendance",
+    requiredPermission: "attendance.view",
+    children: [
+      { label: "Daily Register", path: "/attendance" },
+      { label: "Monthly Summary", path: "/attendance/monthly" },
+    ],
+  },
+  {
+    key: "examinations",
+    label: "Examinations",
+    icon: BookOpen,
+    path: "/exams",
+    requiredPermission: "exams.view",
+  },
+  {
+    key: "fees",
+    label: "Fees & Accounts",
+    icon: IndianRupee,
+    path: "/fees",
+    requiredPermission: "fees.view",
+    children: [
+      { label: "Fees Counter", path: "/fees" },
+      { label: "Fee Heads & Vouchers", path: "/fees/heads" },
+      { label: "Defaulter Registry", path: "/fees/defaulters" },
+    ],
+  },
+  {
+    key: "staff",
+    label: "Staff & HR",
+    icon: UserCheck,
+    path: "/payroll",
+    requiredPermission: "staff.view",
+  },
+  {
+    key: "transport",
+    label: "Transport",
+    icon: Bus,
+    path: "/transport",
+    requiredPermission: "transport.view",
+  },
+  {
+    key: "library",
+    label: "Library",
+    icon: BookMarked,
+    path: "/library",
+    requiredPermission: "library.view",
+  },
+  {
+    key: "communication",
+    label: "Communication",
+    icon: MessageSquare,
+    path: "/communication",
+    requiredPermission: "communication.view",
+    children: [
+      { label: "Notice Board", path: "/communication" },
+      { label: "SMS Broadcasts", path: "/communication/sms" },
+    ],
+  },
+  {
+    key: "reports",
+    label: "Reports",
+    icon: BarChart3,
+    path: "/reports",
+    requiredPermission: "reports.view",
+  },
+  {
+    key: "settings",
+    label: "Settings",
+    icon: Settings,
+    path: "/settings",
+    requiredPermission: "settings.view",
+    children: [
+      { label: "School Profile", path: "/settings" },
+      { label: "User Roles & Permissions", path: "/users" },
+    ],
+  },
+];
 
 function SidebarContent({ onClose }: { onClose?: () => void }) {
-  const { user, hasPermission } = useAuth();
+  const { hasPermission } = useAuth();
   const location = useLocation();
-  const allowedItems = NAV_ITEMS.filter((item) => hasPermission(item.requiredPermission));
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
-  if (!user) return null;
-  const roleMeta = roleLabels[user.role];
+  const toggleGroup = (key: string) => {
+    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const allowedItems = SIDEBAR_ITEMS.filter((item) =>
+    hasPermission(item.requiredPermission)
+  );
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Logo / school branding */}
-      <div className="px-4 py-5 border-b border-surface-300 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-lg bg-navy-700 flex items-center justify-center text-white font-bold text-sm shrink-0">
-            SR
+    <div className="flex flex-col h-full bg-[#0B1528] text-slate-300">
+      {/* Brand Header with Golden Wreath Logo */}
+      <div className="px-5 py-5 border-b border-white/10 flex items-center justify-between shrink-0">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center text-white shadow-md shadow-amber-500/20 shrink-0">
+            <Award size={22} className="text-navy-950 fill-amber-200 stroke-amber-950" />
           </div>
-          <div className="min-w-0">
-            <p className="text-xs font-bold text-navy-900 leading-tight truncate">Smart School ERP</p>
-            <p className="text-[10px] text-navy-400 leading-tight">S.R. DAV · DL-004</p>
+          <div>
+            <h2 className="text-xs font-black tracking-wider text-white uppercase leading-none">
+              SMART SCHOOL
+            </h2>
+            <p className="text-[10px] font-bold tracking-widest text-blue-400 uppercase mt-0.5">
+              ERP SYSTEM
+            </p>
           </div>
         </div>
         {onClose && (
           <button
             onClick={onClose}
-            className="ml-2 p-1 rounded hover:bg-surface-200 text-navy-500 md:hidden"
+            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 md:hidden"
             aria-label="Close sidebar"
           >
-            <X size={16} />
+            <X size={18} />
           </button>
         )}
       </div>
 
-      {/* Nav items — role-filtered */}
-      <nav className="flex-1 overflow-y-auto px-2 py-3 space-y-0.5">
+      {/* Nav List */}
+      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1 scrollbar-thin scrollbar-thumb-white/10">
         {allowedItems.map((item) => {
           const Icon = item.icon;
-          const isActive = location.pathname.startsWith(item.path);
+          const isExactActive =
+            item.path === "/"
+              ? location.pathname === "/"
+              : location.pathname.startsWith(item.path);
+          const hasChildren = item.children && item.children.length > 0;
+          const isGroupOpen = openGroups[item.key] ?? false;
+
           return (
-            <NavLink
-              key={item.key}
-              to={item.path}
-              onClick={onClose}
-              className={[
-                "flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors duration-100",
-                isActive
-                  ? "bg-navy-100 text-navy-900 font-semibold"
-                  : "text-navy-600 hover:bg-navy-50 hover:text-navy-900",
-              ].join(" ")}
-            >
-              <Icon size={16} className="shrink-0" />
-              <span className="truncate">{item.label}</span>
-            </NavLink>
+            <div key={item.key} className="space-y-0.5">
+              <div className="flex items-center">
+                <NavLink
+                  to={item.path}
+                  onClick={() => {
+                    if (onClose) onClose();
+                  }}
+                  className={`flex-1 flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all duration-150 ${
+                    isExactActive
+                      ? "bg-blue-600 text-white shadow-sm shadow-blue-500/30"
+                      : "text-slate-300 hover:bg-white/5 hover:text-white"
+                  }`}
+                >
+                  <Icon size={16} className={`shrink-0 ${isExactActive ? "text-white" : "text-slate-400"}`} />
+                  <span className="truncate">{item.label}</span>
+                </NavLink>
+
+                {hasChildren && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      toggleGroup(item.key);
+                    }}
+                    className="p-2 text-slate-400 hover:text-white transition-colors"
+                  >
+                    {isGroupOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                  </button>
+                )}
+              </div>
+
+              {/* Sub-menu if open */}
+              {hasChildren && isGroupOpen && (
+                <div className="pl-9 pr-2 py-1 space-y-1">
+                  {item.children!.map((child) => (
+                    <NavLink
+                      key={child.path}
+                      to={child.path}
+                      onClick={onClose}
+                      className="block px-2.5 py-1.5 rounded-lg text-[11px] text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
+                    >
+                      {child.label}
+                    </NavLink>
+                  ))}
+                </div>
+              )}
+            </div>
           );
         })}
       </nav>
 
-      {/* User info at bottom */}
-      <div className="px-4 py-3 border-t border-surface-300 space-y-1.5">
-        <p className="text-xs font-semibold text-navy-800 truncate">{user.full_name}</p>
-        <div className="flex items-center gap-2">
-          <Badge variant={roleMeta.variant}>{roleMeta.label}</Badge>
+      {/* Bottom Academic Session Container */}
+      <div className="p-3 border-t border-white/10 shrink-0">
+        <div className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-white/5 border border-white/10 text-slate-300">
+          <Calendar size={16} className="text-blue-400 shrink-0" />
+          <div className="min-w-0">
+            <p className="text-[10px] text-slate-400 uppercase font-semibold leading-none">Academic Session</p>
+            <p className="text-xs font-bold text-white leading-none mt-1">2025-26</p>
+          </div>
         </div>
-        <p className="text-[10px] text-navy-400 truncate">{user.email}</p>
       </div>
     </div>
   );
@@ -95,20 +283,19 @@ function SidebarContent({ onClose }: { onClose?: () => void }) {
 export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
   return (
     <>
-      {/* Desktop sidebar */}
-      <aside className="hidden md:flex w-56 shrink-0 flex-col bg-white border-r border-surface-300 h-full">
+      {/* Desktop Sidebar */}
+      <aside className="hidden md:flex w-60 shrink-0 flex-col bg-[#0B1528] h-full shadow-lg z-20">
         <SidebarContent />
       </aside>
 
-      {/* Mobile drawer overlay */}
+      {/* Mobile Drawer Overlay */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-40 flex md:hidden">
+        <div className="fixed inset-0 z-40 md:hidden flex">
           <div
-            className="fixed inset-0 bg-black/40"
+            className="fixed inset-0 bg-navy-950/60 backdrop-blur-xs"
             onClick={onClose}
-            aria-hidden="true"
           />
-          <aside className="relative z-50 w-64 bg-white h-full shadow-xl flex flex-col">
+          <aside className="relative w-64 max-w-[80vw] bg-[#0B1528] h-full shadow-2xl z-50 flex flex-col">
             <SidebarContent onClose={onClose} />
           </aside>
         </div>

@@ -10,6 +10,7 @@ from app.core.database import init_db
 from app.api.v1.health import router as health_router
 from app.api.v1.auth import router as auth_router
 from app.api.v1.users import router as users_router
+from app.api.v1.dashboard import router as dashboard_router
 
 
 @asynccontextmanager
@@ -21,8 +22,8 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="Smart School ERP API",
-    version="2.0.0",
-    description="Backend for Shaheed Rajpal DAV Public School — Day 2: Auth & RBAC.",
+    version="3.0.0",
+    description="Backend for Shaheed Rajpal DAV Public School — Day 3: Role-based Dashboard & Analytics.",
     lifespan=lifespan,
     docs_url="/docs",
     redoc_url="/redoc",
@@ -41,6 +42,7 @@ app.add_middleware(
 app.include_router(health_router)
 app.include_router(auth_router)
 app.include_router(users_router)
+app.include_router(dashboard_router)
 
 
 @app.get("/", include_in_schema=False)
