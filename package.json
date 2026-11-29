@@ -1,28 +1,31 @@
 {
-  "name": "qr-rms",
+  "name": "qr-menu-pos",
   "version": "1.0.0",
   "private": true,
-  "description": "QR-Based Restaurant Management System (QR-RMS)",
-  "workspaces": [
-    "apps/*"
-  ],
   "scripts": {
-    "dev:api": "npm --workspace=apps/api run dev",
-    "dev:web": "npm --workspace=apps/web run dev",
-    "dev": "concurrently \"npm run dev:api\" \"npm run dev:web\"",
-    "db:generate": "prisma generate",
-    "db:push": "prisma db push",
-    "db:seed": "ts-node prisma/seed.ts"
-  },
-  "devDependencies": {
-    "@types/node": "^20.17.0",
-    "concurrently": "^9.1.0",
-    "prisma": "^5.22.0",
-    "ts-node": "^10.9.2",
-    "typescript": "^5.6.3"
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint"
   },
   "dependencies": {
-    "@prisma/client": "^5.22.0",
-    "dotenv": "^16.4.5"
+    "canvas-confetti": "^1.9.4",
+    "clsx": "^2.1.1",
+    "lucide-react": "^0.460.0",
+    "next": "^14.2.18",
+    "qrcode.react": "^3.2.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "tailwind-merge": "^2.5.4"
+  },
+  "devDependencies": {
+    "@types/canvas-confetti": "^1.9.0",
+    "@types/node": "^20.17.6",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.15",
+    "typescript": "^5.6.3"
   }
 }
