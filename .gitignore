@@ -35,4 +35,9 @@ next-env.d.ts
 # sqlite wal & shm
 *.db-shm
 *.db-wal
+data/backups/*.db
+data/backups/*.db-shm
+data/backups/*.db-wal
+
+
 

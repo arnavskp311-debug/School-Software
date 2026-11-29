@@ -19,9 +19,10 @@ import { broadcastPosEvent } from './events';
 
 const DB_DIR = path.join(process.cwd(), 'data');
 const DB_FILE = path.join(DB_DIR, 'restaurant.db');
+const BACKUP_DIR = path.join(DB_DIR, 'backups');
 
 // Global database instance singleton
-const globalForDb = globalThis as unknown as { sqliteDbInstance?: Database.Database };
+const globalForDb = globalThis as unknown as { sqliteDbInstance?: Database.Database; backupInitialized?: boolean };
 
 function getDbInstance(): Database.Database {
   if (globalForDb.sqliteDbInstance) {
@@ -37,6 +38,15 @@ function getDbInstance(): Database.Database {
   db.pragma('foreign_keys = ON');
 
   initSchema(db);
+
+  if (!globalForDb.backupInitialized) {
+    globalForDb.backupInitialized = true;
+    try {
+      createRollingDatabaseBackup(db);
+    } catch (e) {
+      console.warn('Initial rolling backup warning:', e);
+    }
+  }
 
   if (process.env.NODE_ENV !== 'production') {
     globalForDb.sqliteDbInstance = db;
@@ -996,3 +1006,71 @@ export function getSalesReportCsv(): string {
 
   return [headers.join(','), ...rows].join('\n');
 }
+
+export async function createRollingDatabaseBackup(dbInstance?: Database.Database): Promise<string> {
+  const db = dbInstance || getDbInstance();
+  if (!fs.existsSync(BACKUP_DIR)) {
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+  }
+
+  try {
+    db.pragma('wal_checkpoint(PASSIVE)');
+  } catch {}
+
+  const now = new Date();
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  const timestamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  const backupFileName = `restaurant-backup-${timestamp}.db`;
+  const backupFilePath = path.join(BACKUP_DIR, backupFileName);
+
+  await db.backup(backupFilePath);
+
+  // Keep last 10 rolling backups
+  try {
+    const files = fs
+      .readdirSync(BACKUP_DIR)
+      .filter((f) => f.startsWith('restaurant-backup-') && f.endsWith('.db'))
+      .map((f) => ({
+        name: f,
+        path: path.join(BACKUP_DIR, f),
+        mtime: fs.statSync(path.join(BACKUP_DIR, f)).mtimeMs,
+      }))
+      .sort((a, b) => b.mtime - a.mtime);
+
+    if (files.length > 10) {
+      for (const oldFile of files.slice(10)) {
+        try {
+          fs.unlinkSync(oldFile.path);
+        } catch {}
+      }
+    }
+  } catch (err) {
+    console.error('Error pruning rolling backups:', err);
+  }
+
+  return backupFileName;
+}
+
+export function listRollingBackups(): { filename: string; sizeBytes: number; createdAt: string }[] {
+  try {
+    if (!fs.existsSync(BACKUP_DIR)) {
+      return [];
+    }
+    return fs
+      .readdirSync(BACKUP_DIR)
+      .filter((f) => f.startsWith('restaurant-backup-') && f.endsWith('.db'))
+      .map((f) => {
+        const stat = fs.statSync(path.join(BACKUP_DIR, f));
+        return {
+          filename: f,
+          sizeBytes: stat.size,
+          createdAt: new Date(stat.mtimeMs).toISOString(),
+        };
+      })
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  } catch (err) {
+    console.error('Error listing rolling backups:', err);
+    return [];
+  }
+}
+

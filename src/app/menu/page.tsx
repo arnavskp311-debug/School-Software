@@ -42,6 +42,8 @@ function MenuContent() {
   const [tableInfo, setTableInfo] = useState<TableInfo | null>(null);
   const [activeOrders, setActiveOrders] = useState<Order[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [tableNotFoundError, setTableNotFoundError] = useState<string | null>(null);
+  const [isServerConnected, setIsServerConnected] = useState(true);
 
   // Filters
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -70,6 +72,12 @@ function MenuContent() {
 
   // Initial Data Fetch
   const fetchData = async () => {
+    if (isNaN(tableNumber) || tableNumber < 1 || tableNumber > 10) {
+      setTableNotFoundError(`Table #${tableParam || tableNumber} does not exist. Our restaurant has Tables 1 to 10.`);
+      setIsLoading(false);
+      return;
+    }
+
     try {
       const [menuRes, settingsRes, tableRes, ordersRes] = await Promise.all([
         fetch('/api/menu'),
@@ -77,6 +85,15 @@ function MenuContent() {
         fetch(`/api/tables/${tableNumber}`),
         fetch(`/api/orders?table=${tableNumber}`),
       ]);
+
+      setIsServerConnected(true);
+
+      if (tableRes.status === 404) {
+        setTableNotFoundError(`Table #${tableNumber} is not recognized. Please choose a valid table from 1 to 10.`);
+        setIsLoading(false);
+        return;
+      }
+      setTableNotFoundError(null);
 
       if (menuRes.ok) {
         const json = await menuRes.json();
@@ -103,6 +120,7 @@ function MenuContent() {
       }
     } catch (err) {
       console.error('Failed to load menu data:', err);
+      setIsServerConnected(false);
     } finally {
       setIsLoading(false);
     }
@@ -111,6 +129,23 @@ function MenuContent() {
   useEffect(() => {
     fetchData();
   }, [tableNumber]);
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsServerConnected(true);
+      showToast('🟢 Reconnected to POS Server');
+      fetchData();
+    };
+    const handleOffline = () => {
+      setIsServerConnected(false);
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   // Real-Time Offline Sync via Server-Sent Events (SSE) with 1.5-second polling fallback
   useEffect(() => {
@@ -125,29 +160,29 @@ function MenuContent() {
     }
 
     const interval = setInterval(async () => {
+      if (isNaN(tableNumber) || tableNumber < 1 || tableNumber > 10) return;
       try {
         const [ordersRes, tableRes] = await Promise.all([
           fetch(`/api/orders?table=${tableNumber}`),
           fetch(`/api/tables/${tableNumber}`),
         ]);
 
-        if (ordersRes.ok) {
-          const json = await ordersRes.json();
-          if (json.success) {
-            const unpaid = (json.data as Order[]).filter((o) => o.status !== 'paid');
+        if (ordersRes.ok && tableRes.ok) {
+          setIsServerConnected(true);
+          const jsonOrders = await ordersRes.json();
+          if (jsonOrders.success) {
+            const unpaid = (jsonOrders.data as Order[]).filter((o) => o.status !== 'paid');
             setActiveOrders(unpaid);
           }
-        }
-        if (tableRes.ok) {
-          const json = await tableRes.json();
-          if (json.success) {
-            setTableInfo(json.data.table);
-            setWaiterCalledSuccess(json.data.table.waiterCalled);
-            setBillRequestedSuccess(json.data.table.billRequested);
+          const jsonTable = await tableRes.json();
+          if (jsonTable.success) {
+            setTableInfo(jsonTable.data.table);
+            setWaiterCalledSuccess(jsonTable.data.table.waiterCalled);
+            setBillRequestedSuccess(jsonTable.data.table.billRequested);
           }
         }
       } catch (err) {
-        console.error('Polling error:', err);
+        setIsServerConnected(false);
       }
     }, 1500);
 
@@ -335,8 +370,66 @@ function MenuContent() {
   // Active Order Status summary
   const latestActiveOrder = activeOrders[0];
 
+  if (tableNotFoundError) {
+    return (
+      <div className="max-w-md mx-auto min-h-screen bg-slate-50 text-slate-900 p-6 flex flex-col justify-center items-center text-center">
+        <div className="w-16 h-16 rounded-3xl bg-amber-100 border border-amber-300 flex items-center justify-center mb-4 shadow-sm">
+          <AlertCircle className="w-8 h-8 text-amber-600" />
+        </div>
+        <h1 className="text-xl font-black text-slate-900 mb-1">Invalid Table Number</h1>
+        <p className="text-xs text-slate-500 max-w-xs mb-6">
+          {tableNotFoundError}
+        </p>
+
+        <div className="w-full bg-white p-5 rounded-2xl border border-slate-200 shadow-sm mb-5 text-left">
+          <p className="text-xs font-bold text-slate-700 mb-3">Please choose your table number (1 to 10):</p>
+          <div className="grid grid-cols-5 gap-2">
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((num) => (
+              <button
+                key={num}
+                onClick={() => {
+                  setTableNotFoundError(null);
+                  router.push(`/menu?table=${num}`);
+                }}
+                className="py-2.5 rounded-xl text-xs font-black bg-slate-100 hover:bg-orange-500 hover:text-white transition-all border border-slate-200 hover:border-orange-500 active:scale-95"
+              >
+                #{num}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <button
+          onClick={() => {
+            setTableNotFoundError(null);
+            router.push('/menu?table=1');
+          }}
+          className="w-full py-3 bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-xs rounded-xl shadow-md transition-all"
+        >
+          Open Table #1 Menu
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-md mx-auto min-h-screen bg-slate-50 text-slate-900 pb-32 relative shadow-2xl">
+      {/* OFFLINE / CONNECTION LOST WARNING BANNER */}
+      {!isServerConnected && (
+        <div className="bg-rose-600 text-white text-xs font-bold py-2.5 px-4 sticky top-0 z-50 flex items-center justify-between shadow-md">
+          <div className="flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-white animate-pulse" />
+            <span>Connection to POS Server lost. Reconnecting...</span>
+          </div>
+          <button
+            onClick={() => fetchData()}
+            className="bg-white/20 hover:bg-white/30 text-white text-[11px] px-2.5 py-0.5 rounded-lg font-black transition-all"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-11/12 max-w-sm bg-slate-900/95 text-white text-sm px-4 py-3 rounded-2xl shadow-2xl backdrop-blur border border-slate-700 flex items-center gap-3 animate-in fade-in slide-in-from-top-4 duration-200">

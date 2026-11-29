@@ -30,27 +30,70 @@ body {
   background: #94a3b8;
 }
 
-/* Print thermal receipt styles */
+/* ========================================================
+   PRINT STYLES (80mm Thermal Receipt + A4 Print Friendly)
+   ======================================================== */
 @media print {
+  @page {
+    margin: 4mm;
+    size: auto;
+  }
+
+  /* Hide all dashboard UI, modals background, sidebars, buttons */
+  body {
+    background: #fff !important;
+    color: #000 !important;
+    font-size: 12px;
+  }
+
   body * {
     visibility: hidden;
   }
-  #printable-receipt, #printable-receipt * {
+
+  /* Only make designated print container visible */
+  #printable-kot, #printable-kot *,
+  #printable-bill, #printable-bill *,
+  #printable-standees, #printable-standees * {
     visibility: visible;
   }
-  #printable-receipt {
+
+  #printable-kot, #printable-bill {
+    display: block !important;
     position: absolute;
     left: 0;
     top: 0;
     width: 80mm !important;
+    max-width: 80mm !important;
     margin: 0 auto;
-    padding: 10px;
-    font-family: 'Courier New', Courier, monospace;
-    font-size: 12px;
-    color: #000;
-    background: #fff;
+    padding: 3mm 4mm;
+    background: #fff !important;
+    color: #000 !important;
+    font-family: 'Courier New', Courier, Consolas, monospace !important;
+    font-size: 11px;
+    line-height: 1.35;
+    box-sizing: border-box;
   }
-  .no-print {
+
+  /* Standees A4 sheet layout */
+  #printable-standees {
+    display: block !important;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100% !important;
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  .no-print,
+  nav,
+  aside,
+  header,
+  button,
+  input,
+  .toast,
+  [role="dialog"] {
     display: none !important;
   }
 }
+

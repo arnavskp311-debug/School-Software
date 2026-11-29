@@ -192,6 +192,48 @@ export default function AdminPage() {
     setTimeout(() => setActionNotice(null), 3500);
   };
 
+  // Printing & Backups
+  const [activePrintKot, setActivePrintKot] = useState<Order | null>(null);
+  const [rollingBackups, setRollingBackups] = useState<{ filename: string; sizeBytes: number; createdAt: string }[]>([]);
+  const [isCreatingSnapshot, setIsCreatingSnapshot] = useState(false);
+
+  const handlePrintKot = (order: Order) => {
+    setActivePrintKot(order);
+    setTimeout(() => {
+      window.print();
+    }, 120);
+  };
+
+  const fetchRollingBackups = async () => {
+    try {
+      const res = await fetch('/api/backup?action=list');
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success) setRollingBackups(json.data);
+      }
+    } catch (err) {
+      console.error('Failed to fetch rolling backups:', err);
+    }
+  };
+
+  const handleCreateSnapshot = async () => {
+    setIsCreatingSnapshot(true);
+    try {
+      const res = await fetch('/api/backup', { method: 'POST' });
+      const json = await res.json();
+      if (json.success) {
+        showNotice(json.message);
+        if (json.data?.backups) setRollingBackups(json.data.backups);
+      } else {
+        showNotice('❌ Failed to create database snapshot');
+      }
+    } catch {
+      showNotice('❌ Network error creating snapshot');
+    } finally {
+      setIsCreatingSnapshot(false);
+    }
+  };
+
   // Check Local PIN auth
   useEffect(() => {
     const savedAuth = sessionStorage.getItem('admin_authenticated');
@@ -303,6 +345,7 @@ export default function AdminPage() {
   useEffect(() => {
     fetchAllData(true);
     fetchNetworkInfo();
+    fetchRollingBackups();
   }, []);
 
   // Server-Sent Events (SSE) for Real-Time Offline Sync
@@ -1413,12 +1456,12 @@ export default function AdminPage() {
 
                         <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
                           <button
-                            onClick={() => window.print()}
-                            className="px-2.5 py-1.5 text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl text-xs font-bold transition-all flex items-center gap-1"
-                            title="Print KOT"
+                            onClick={() => handlePrintKot(order)}
+                            className="px-2.5 py-1.5 text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl text-xs font-bold transition-all flex items-center gap-1 active:scale-95"
+                            title="Print Kitchen Order Ticket (KOT)"
                           >
                             <Printer className="w-3.5 h-3.5" />
-                            <span className="hidden sm:inline">Print</span>
+                            <span className="hidden sm:inline">Print KOT</span>
                           </button>
 
                           {order.status === 'pending' && (
@@ -1679,7 +1722,7 @@ export default function AdminPage() {
               </div>
 
               {/* Grid of Standee Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+              <div id="printable-standees" className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
                 {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((tbl) => {
                   const targetUrl = `${effectiveBaseUrl}/menu?table=${tbl}`;
 
@@ -1712,7 +1755,7 @@ export default function AdminPage() {
                         {targetUrl}
                       </p>
 
-                      <div className="w-full mt-5 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                      <div className="w-full mt-5 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 no-print">
                         <button
                           onClick={() => downloadStandeePNG(tbl)}
                           className="flex-1 py-1.5 bg-orange-50 hover:bg-orange-100 text-orange-700 font-bold text-xs rounded-xl border border-orange-200 transition-all flex items-center justify-center gap-1"
@@ -1976,29 +2019,38 @@ export default function AdminPage() {
                 </div>
               </div>
 
-              {/* OFFLINE DATA EXPORT & BACKUP CARD */}
-              <div className="bg-gradient-to-r from-slate-900 to-slate-800 text-white rounded-3xl p-6 shadow-xl border border-slate-700">
+              {/* OFFLINE DATA EXPORT & ROLLING SQLITE BACKUP CARD */}
+              <div className="bg-gradient-to-r from-slate-900 to-slate-800 text-white rounded-3xl p-6 shadow-xl border border-slate-700 space-y-5">
                 <div className="flex items-center justify-between flex-wrap gap-4">
                   <div>
                     <span className="text-[10px] font-black uppercase tracking-wider text-orange-400">
                       100% Offline Local Persistence
                     </span>
                     <h3 className="text-lg font-black text-white mt-0.5">
-                      Daily Data Backup & Tally/Excel Reports
+                      Daily Data Backup & Rolling SQLite Snapshots
                     </h3>
                     <p className="text-xs text-slate-400 mt-1 max-w-xl">
-                      Save complete snapshots of your orders, menu, and revenue. Files download directly to your laptop for safe record-keeping without any cloud reliance.
+                      Save complete snapshots of your orders, menu, and revenue. Backups are stored in <code className="text-orange-300 font-mono">data/backups/</code> on your laptop with zero cloud dependency.
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center flex-wrap gap-3">
+                    <button
+                      onClick={handleCreateSnapshot}
+                      disabled={isCreatingSnapshot}
+                      className="py-2.5 px-4 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 font-extrabold text-xs rounded-xl shadow-md transition-all flex items-center gap-2 active:scale-95"
+                    >
+                      <DbIcon className="w-4 h-4" />
+                      <span>{isCreatingSnapshot ? 'Backing up...' : 'Snapshot to data/backups/'}</span>
+                    </button>
+
                     <a
                       href="/api/backup"
                       download
                       className="py-2.5 px-4 bg-orange-600 hover:bg-orange-700 text-white font-extrabold text-xs rounded-xl shadow-pop transition-all flex items-center gap-2 active:scale-95"
                     >
-                      <DbIcon className="w-4 h-4" />
-                      <span>Download Daily Backup (JSON)</span>
+                      <Download className="w-4 h-4" />
+                      <span>Export JSON</span>
                     </a>
 
                     <a
@@ -2007,9 +2059,40 @@ export default function AdminPage() {
                       className="py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-md transition-all flex items-center gap-2 active:scale-95"
                     >
                       <FileSpreadsheet className="w-4 h-4" />
-                      <span>Download Sales Report (CSV)</span>
+                      <span>Export Sales (CSV)</span>
                     </a>
                   </div>
+                </div>
+
+                {/* Rolling Backups List */}
+                <div className="bg-black/30 rounded-2xl p-4 border border-white/10">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5 text-orange-400" /> Rolling SQLite Snapshots in <code className="text-xs font-mono text-orange-300">data/backups/</code>:
+                    </span>
+                    <button
+                      onClick={fetchRollingBackups}
+                      className="text-[11px] text-orange-400 hover:text-orange-300 font-bold"
+                    >
+                      Refresh List
+                    </button>
+                  </div>
+
+                  {rollingBackups.length === 0 ? (
+                    <p className="text-xs text-slate-500 italic">No previous snapshots found yet. Click 'Snapshot' to create one now.</p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                      {rollingBackups.slice(0, 5).map((bk, i) => (
+                        <div key={i} className="flex items-center justify-between text-xs py-1 px-2.5 rounded-lg bg-white/5 border border-white/5">
+                          <span className="font-mono text-slate-300 truncate max-w-[280px]">{bk.filename}</span>
+                          <div className="flex items-center gap-3 text-[11px] text-slate-400">
+                            <span>{(bk.sizeBytes / 1024).toFixed(1)} KB</span>
+                            <span>{new Date(bk.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -2650,25 +2733,78 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* PRINTABLE THERMAL RECEIPT CONTAINER */}
-      {billModalData && (
-        <div id="printable-receipt" className="hidden">
-          <div style={{ textAlign: 'center', marginBottom: '10px' }}>
-            <h2 style={{ margin: '0', fontSize: '16px' }}>{billModalData.restaurantName}</h2>
-            <p style={{ margin: '2px 0', fontSize: '10px' }}>{settings.address}</p>
-            <p style={{ margin: '2px 0', fontSize: '10px' }}>
-              TABLE #{billModalData.tableNumber} • TAX INVOICE
-            </p>
-            <p style={{ margin: '2px 0', fontSize: '10px' }}>
-              {new Date().toLocaleString('en-IN')}
-            </p>
+      {/* PRINTABLE KITCHEN ORDER TICKET (KOT) FOR 80mm THERMAL / A4 */}
+      {activePrintKot && (
+        <div id="printable-kot" className="hidden">
+          <div style={{ textAlign: 'center', marginBottom: '8px' }}>
+            <h2 style={{ margin: '0', fontSize: '15px', fontWeight: 'bold' }}>{settings.name || 'HOTEL ANNPURNA'}</h2>
+            <div style={{ borderTop: '1px solid #000', borderBottom: '1px solid #000', padding: '3px 0', margin: '4px 0' }}>
+              <p style={{ margin: '0', fontSize: '12px', fontWeight: 'bold' }}>*** KITCHEN ORDER TICKET (KOT) ***</p>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', marginTop: '3px' }}>
+              <span>KOT #{activePrintKot.id}</span>
+              <span style={{ fontWeight: 'bold', fontSize: '12px' }}>TABLE #{activePrintKot.tableNumber}</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px' }}>
+              <span>Time: {new Date(activePrintKot.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
+              <span>Dine-In</span>
+            </div>
           </div>
 
           <div style={{ borderTop: '1px dashed #000', borderBottom: '1px dashed #000', padding: '6px 0', margin: '6px 0' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', fontWeight: 'bold', marginBottom: '4px' }}>
+              <span>ITEM</span>
+              <span>QTY</span>
+            </div>
+            {activePrintKot.items.map((item, idx) => (
+              <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', fontWeight: 'bold', margin: '4px 0' }}>
+                <span>{item.name} {item.isVeg ? '(Veg)' : '(Non-Veg)'}</span>
+                <span style={{ fontSize: '13px' }}>x {item.quantity}</span>
+              </div>
+            ))}
+          </div>
+
+          {activePrintKot.cookingInstructions && (
+            <div style={{ border: '1px dashed #000', padding: '4px', margin: '6px 0', fontSize: '11px' }}>
+              <strong style={{ display: 'block', fontSize: '10px' }}>COOKING INSTRUCTIONS:</strong>
+              <span style={{ fontWeight: 'bold' }}>&gt;&gt; {activePrintKot.cookingInstructions} &lt;&lt;</span>
+            </div>
+          )}
+
+          <div style={{ textAlign: 'center', marginTop: '8px', fontSize: '9px' }}>
+            <p style={{ margin: 0 }}>--- End of Kitchen Order ---</p>
+          </div>
+        </div>
+      )}
+
+      {/* PRINTABLE TAX INVOICE BILL FOR 80mm THERMAL / A4 */}
+      {billModalData && (
+        <div id="printable-bill" className="hidden">
+          <div style={{ textAlign: 'center', marginBottom: '8px' }}>
+            <h2 style={{ margin: '0', fontSize: '16px', fontWeight: 'bold' }}>{billModalData.restaurantName}</h2>
+            <p style={{ margin: '2px 0', fontSize: '10px' }}>{settings.address}</p>
+            <div style={{ borderTop: '1px solid #000', borderBottom: '1px solid #000', padding: '3px 0', margin: '4px 0' }}>
+              <p style={{ margin: '0', fontSize: '12px', fontWeight: 'bold' }}>
+                TAX INVOICE • TABLE #{billModalData.tableNumber}
+              </p>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px' }}>
+              <span>Date: {new Date().toLocaleDateString('en-IN')}</span>
+              <span>Time: {new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
+            </div>
+          </div>
+
+          <div style={{ borderTop: '1px dashed #000', borderBottom: '1px dashed #000', padding: '5px 0', margin: '5px 0' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', fontWeight: 'bold', marginBottom: '3px' }}>
+              <span>ITEM</span>
+              <span>QTY</span>
+              <span>AMT</span>
+            </div>
             {billModalData.itemsAggregated.map((item: any, i: number) => (
               <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', margin: '3px 0' }}>
-                <span>{item.name} x {item.quantity}</span>
-                <span>₹{item.amount}</span>
+                <span style={{ flex: 1, textAlign: 'left' }}>{item.name}</span>
+                <span style={{ width: '30px', textAlign: 'center' }}>x{item.quantity}</span>
+                <span style={{ width: '45px', textAlign: 'right' }}>₹{item.amount}</span>
               </div>
             ))}
           </div>
@@ -2688,13 +2824,13 @@ export default function AdminPage() {
               <span>GST ({billModalData.taxPercentage}%):</span>
               <span>₹{billModalData.taxAmount}</span>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'bold', fontSize: '14px', borderTop: '1px solid #000', paddingTop: '4px', marginTop: '4px' }}>
-              <span>TOTAL DUE:</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'bold', fontSize: '13px', borderTop: '1px solid #000', paddingTop: '4px', marginTop: '4px' }}>
+              <span>GRAND TOTAL:</span>
               <span>₹{billModalData.grandTotal}</span>
             </div>
           </div>
 
-          <div style={{ textAlign: 'center', marginTop: '12px' }}>
+          <div style={{ textAlign: 'center', marginTop: '10px', borderTop: '1px dashed #000', paddingTop: '6px' }}>
             <p style={{ margin: '2px 0', fontSize: '10px' }}>Merchant UPI: {billModalData.upiId}</p>
             <p style={{ margin: '4px 0', fontSize: '11px', fontWeight: 'bold' }}>Thank You! Visit Again!</p>
           </div>
