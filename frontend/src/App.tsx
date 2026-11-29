@@ -1,53 +1,80 @@
-import { useState } from "react";
-import { Sidebar } from "./components/Sidebar";
-import { Dashboard } from "./features/dashboard/Dashboard";
+// Application router — Day 2
+
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { AuthProvider } from "./contexts/AuthContext";
+import { ToastProvider } from "./components/ui/Toast";
+import { ProtectedRoute } from "./components/routing/ProtectedRoute";
+import { AppLayout } from "./components/layout/AppLayout";
+import { LoginPage } from "./pages/LoginPage";
+import { DashboardPage } from "./pages/DashboardPage";
+import { Forbidden } from "./pages/Forbidden";
+import { ProfilePage } from "./pages/ProfilePage";
+import { PlaceholderPage } from "./pages/PlaceholderPage";
 import "./styles/index.css";
 
-type Page = "dashboard" | string;
-
-function PlaceholderPage({ name }: { name: string }) {
-  return (
-    <div className="card text-center py-16">
-      <p className="text-2xl mb-2">🚧</p>
-      <h2 className="text-navy-700">{name}</h2>
-      <p className="text-sm text-navy-400 mt-1">This module will be built in an upcoming sprint.</p>
-    </div>
-  );
-}
-
 export default function App() {
-  const [page, setPage] = useState<Page>("dashboard");
-
-  const renderPage = () => {
-    if (page === "dashboard") return <Dashboard />;
-    return <PlaceholderPage name={page.charAt(0).toUpperCase() + page.slice(1)} />;
-  };
-
   return (
-    <div className="flex h-screen overflow-hidden bg-surface-100">
-      {/* Sidebar */}
-      <Sidebar active={page} onSelect={setPage} />
+    <BrowserRouter>
+      <ToastProvider>
+        <AuthProvider>
+          <Routes>
+            {/* Public */}
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/403" element={<Forbidden />} />
 
-      {/* Main content */}
-      <div className="flex-1 flex flex-col overflow-hidden">
-        {/* Top bar */}
-        <header className="h-14 bg-white border-b border-surface-300 px-6 flex items-center justify-between shrink-0">
-          <span className="text-sm font-semibold text-navy-800">
-            Shaheed Rajpal DAV Public School
-          </span>
-          <div className="flex items-center gap-3">
-            <span className="text-xs text-navy-400">Session 2026–27</span>
-            <div className="w-8 h-8 rounded-full bg-navy-100 flex items-center justify-center text-xs font-bold text-navy-700">
-              SA
-            </div>
-          </div>
-        </header>
+            {/* Protected: authenticated users only */}
+            <Route element={<ProtectedRoute />}>
+              <Route element={<AppLayout />}>
+                <Route path="/dashboard" element={<DashboardPage />} />
+                <Route path="/profile" element={<ProfilePage />} />
 
-        {/* Page area */}
-        <main className="flex-1 overflow-y-auto p-6">
-          {renderPage()}
-        </main>
-      </div>
-    </div>
+                {/* Module placeholders (permission-gated) */}
+                <Route element={<ProtectedRoute requiredPermission="admissions.view" />}>
+                  <Route path="/admissions" element={<PlaceholderPage />} />
+                </Route>
+                <Route element={<ProtectedRoute requiredPermission="students.view" />}>
+                  <Route path="/students" element={<PlaceholderPage />} />
+                </Route>
+                <Route element={<ProtectedRoute requiredPermission="academics.view" />}>
+                  <Route path="/academics" element={<PlaceholderPage />} />
+                </Route>
+                <Route element={<ProtectedRoute requiredPermission="attendance.view" />}>
+                  <Route path="/attendance" element={<PlaceholderPage />} />
+                </Route>
+                <Route element={<ProtectedRoute requiredPermission="exams.view" />}>
+                  <Route path="/examinations" element={<PlaceholderPage />} />
+                </Route>
+                <Route element={<ProtectedRoute requiredPermission="fees.view" />}>
+                  <Route path="/fees" element={<PlaceholderPage />} />
+                </Route>
+                <Route element={<ProtectedRoute requiredPermission="staff.view" />}>
+                  <Route path="/staff" element={<PlaceholderPage />} />
+                </Route>
+                <Route element={<ProtectedRoute requiredPermission="transport.view" />}>
+                  <Route path="/transport" element={<PlaceholderPage />} />
+                </Route>
+                <Route element={<ProtectedRoute requiredPermission="library.view" />}>
+                  <Route path="/library" element={<PlaceholderPage />} />
+                </Route>
+                <Route element={<ProtectedRoute requiredPermission="communication.view" />}>
+                  <Route path="/communication" element={<PlaceholderPage />} />
+                </Route>
+                <Route element={<ProtectedRoute requiredPermission="reports.view" />}>
+                  <Route path="/reports" element={<PlaceholderPage />} />
+                </Route>
+                <Route element={<ProtectedRoute requiredPermission="settings.view" />}>
+                  <Route path="/settings" element={<PlaceholderPage />} />
+                </Route>
+              </Route>
+            </Route>
+
+            {/* Root → dashboard */}
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            {/* Catch-all */}
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          </Routes>
+        </AuthProvider>
+      </ToastProvider>
+    </BrowserRouter>
   );
 }

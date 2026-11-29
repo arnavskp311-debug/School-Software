@@ -1,4 +1,4 @@
-"""FastAPI application entry point."""
+"""FastAPI application entry point — Day 2."""
 
 from contextlib import asynccontextmanager
 
@@ -8,22 +8,21 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.database import init_db
 from app.api.v1.health import router as health_router
+from app.api.v1.auth import router as auth_router
+from app.api.v1.users import router as users_router
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Startup: initialise SQLite tables. Shutdown: nothing needed for SQLite."""
+    """Startup: initialise SQLite tables."""
     init_db()
     yield
 
 
 app = FastAPI(
     title="Smart School ERP API",
-    version="1.0.0",
-    description=(
-        "Backend for Shaheed Rajpal DAV Public School, Dayanand Vihar. "
-        "Day 1 scaffold — health check and DB initialisation."
-    ),
+    version="2.0.0",
+    description="Backend for Shaheed Rajpal DAV Public School — Day 2: Auth & RBAC.",
     lifespan=lifespan,
     docs_url="/docs",
     redoc_url="/redoc",
@@ -40,8 +39,10 @@ app.add_middleware(
 
 # ── Routers ───────────────────────────────────────────────────────────────────
 app.include_router(health_router)
+app.include_router(auth_router)
+app.include_router(users_router)
 
-# Root redirect to docs
+
 @app.get("/", include_in_schema=False)
 def root():
     return {"message": "Smart School ERP API — visit /docs for API documentation"}

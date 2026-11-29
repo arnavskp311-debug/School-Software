@@ -1,13 +1,15 @@
+// Updated StatusBadge using new api shape
+
 import { useEffect, useState } from "react";
-import { api, type HealthResponse } from "../services/api";
+import { healthApi, type HealthResponse } from "../services/api";
 
 export function StatusBadge() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api
-      .health()
+    healthApi
+      .check()
       .then(setHealth)
       .catch((e: Error) => setError(e.message));
   }, []);
