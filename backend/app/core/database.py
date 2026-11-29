@@ -42,6 +42,28 @@ def get_db():
         db.close()
 
 
+def _migrate_sqlite_schema() -> None:
+    """Ensure newly added columns exist in SQLite without requiring manual migrations."""
+    if not settings.database_url.startswith("sqlite"):
+        return
+    with engine.connect() as conn:
+        with conn.begin():
+            cursor = conn.connection.cursor()
+            cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='schools'")
+            if cursor.fetchone():
+                cursor.execute("PRAGMA table_info(schools)")
+                existing_cols = {row[1] for row in cursor.fetchall()}
+                col_defs = {
+                    "code": "VARCHAR(50) DEFAULT 'DL-004'",
+                    "logo_text": "VARCHAR(10) DEFAULT 'SR'",
+                    "logo_url": "VARCHAR(500) NULL",
+                    "affiliation": "VARCHAR(100) DEFAULT 'CBSE Affiliated'",
+                }
+                for col, col_type in col_defs.items():
+                    if col not in existing_cols:
+                        cursor.execute(f"ALTER TABLE schools ADD COLUMN {col} {col_type}")
+
+
 def init_db() -> None:
     """Create all tables that have not been created yet.
 
@@ -51,3 +73,4 @@ def init_db() -> None:
     import app.models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
+    _migrate_sqlite_schema()
