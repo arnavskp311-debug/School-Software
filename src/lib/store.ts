@@ -157,7 +157,7 @@ function initSchema(db: Database.Database) {
   if (upiCount === 0) {
     db.prepare(`
       INSERT INTO upi_accounts (id, label, vpa, daily_limit, is_default, is_active)
-      VALUES ('upi-1', 'Main Billing Counter UPI', 'hotelannpurna@upi', 100000, 1, 1),
+      VALUES ('upi-1', 'Main Billing Counter UPI', '9718227495@fam', 100000, 1, 1),
              ('upi-2', 'Backup Manager UPI', 'hotelannpurna.backup@upi', 50000, 0, 1)
     `).run();
   }
@@ -168,7 +168,7 @@ function seedInitialData(db: Database.Database) {
     // 1. Settings
     db.prepare(`
       INSERT INTO restaurant_settings (id, name, upi_id, gst_percentage, address, admin_pin)
-      VALUES (1, 'Hotel Annpurna', 'hotelannpurna@upi', 5.0, 'Block M-14, Outer Circle, Connaught Place, New Delhi - 110001', '1234')
+      VALUES (1, 'Hotel Annpurna', '9718227495@fam', 5.0, 'Block M-14, Outer Circle, Connaught Place, New Delhi - 110001', '1234')
     `).run();
 
     // 2. 10 Tables
