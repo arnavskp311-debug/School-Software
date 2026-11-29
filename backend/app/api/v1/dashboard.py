@@ -116,20 +116,20 @@ def global_search(
                 "route": mod["route"],
             })
 
-    # Demo student matches (prepared for Day 3 architecture)
+    # Demo student matches (clearly marked as fictional demo data)
     demo_students = [
-        {"name": "Aarav Sharma", "roll": "10-A-01", "class": "Class 10-A"},
-        {"name": "Ananya Verma", "roll": "10-A-02", "class": "Class 10-A"},
-        {"name": "Rohan Gupta", "roll": "9-B-14", "class": "Class 9-B"},
-        {"name": "Priya Nair", "roll": "8-C-22", "class": "Class 8-C"},
+        {"name": "[DEMO] Student Alpha", "roll": "DEMO-10A-01", "class": "Class 10-A"},
+        {"name": "[DEMO] Student Beta", "roll": "DEMO-10A-02", "class": "Class 10-A"},
+        {"name": "[DEMO] Student Gamma", "roll": "DEMO-9B-14", "class": "Class 9-B"},
+        {"name": "[DEMO] Student Delta", "roll": "DEMO-8C-22", "class": "Class 8-C"},
     ]
     for s in demo_students:
         if query in s["name"].lower() or query in s["roll"].lower():
             results.append({
                 "id": f"stu-{s['roll']}",
                 "title": s["name"],
-                "subtitle": f"{s['class']} · Roll: {s['roll']} (Demo Directory)",
-                "category": "Student",
+                "subtitle": f"{s['class']} · Roll: {s['roll']} (Fictional Demo Record)",
+                "category": "Demo Record",
                 "route": "/students",
             })
 

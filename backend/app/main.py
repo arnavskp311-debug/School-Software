@@ -12,6 +12,7 @@ from app.api.v1.auth import router as auth_router
 from app.api.v1.users import router as users_router
 from app.api.v1.dashboard import router as dashboard_router
 from app.api.v1.admissions import router as admissions_router
+from app.api.v1.settings import router as settings_router
 
 
 @asynccontextmanager
@@ -45,6 +46,7 @@ app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(dashboard_router)
 app.include_router(admissions_router)
+app.include_router(settings_router)
 
 
 @app.get("/", include_in_schema=False)

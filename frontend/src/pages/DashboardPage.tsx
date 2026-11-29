@@ -1,8 +1,10 @@
 // Professional School ERP Dashboard — Day 3
 
 import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
 import { Calendar, Sparkles, AlertCircle, RefreshCw } from "lucide-react";
 import { useAuth } from "../contexts/AuthContext";
+import { useSchool } from "../contexts/SchoolContext";
 import { dashboardApi } from "../services/api";
 import type {
   DashboardSummaryResponse,
@@ -22,6 +24,7 @@ import { Spinner } from "../components/ui/Spinner";
 
 export function DashboardPage() {
   const { user, hasPermission } = useAuth();
+  const { school } = useSchool();
   const [summary, setSummary] = useState<DashboardSummaryResponse | null>(null);
   const [attendance, setAttendance] = useState<AttendanceTrendResponse | null>(null);
   const [fees, setFees] = useState<FeeCollectionResponse | null>(null);
@@ -31,6 +34,7 @@ export function DashboardPage() {
 
   const canViewFees = hasPermission("fees.view");
   const canViewAttendance = hasPermission("attendance.view");
+  const canManageSettings = hasPermission("settings.view");
 
   const loadData = async () => {
     try {
@@ -88,7 +92,7 @@ export function DashboardPage() {
 
   const welcomeName = summary?.welcome_name || user?.full_name?.split(" ")[0] || "User";
   const currentDate = summary?.current_date || new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
-  const sessionStr = summary?.session || "2025-26";
+  const sessionStr = school.current_session || summary?.session || "2025-26";
 
   return (
     <div className="space-y-6 pb-8">
@@ -97,10 +101,10 @@ export function DashboardPage() {
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-navy-950 tracking-tight flex items-center gap-2">
             <span>Welcome back, {welcomeName}!</span>
-            <span className="text-2xl animate-bounce">👋</span>
+            <span className="text-2xl">👋</span>
           </h1>
           <p className="text-xs sm:text-sm text-navy-500 font-medium mt-1">
-            Here's what's happening at your school today.
+            {school.name ? `${school.name} · ` : ""}Here's what's happening at your school today.
           </p>
         </div>
 
@@ -112,10 +116,21 @@ export function DashboardPage() {
             <span>{currentDate}</span>
           </div>
 
-          {/* Academic Session pill */}
-          <div className="px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-100 text-xs font-bold text-blue-700 shadow-2xs">
-            Session: {sessionStr}
-          </div>
+          {/* Academic Session pill (Navigable to School Settings) */}
+          {canManageSettings ? (
+            <Link
+              to="/settings"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-bold text-blue-700 shadow-2xs transition-colors"
+              title="Click to configure Academic Sessions in School Settings"
+            >
+              <span>Session: {sessionStr}</span>
+              <span className="text-[10px] text-blue-500 underline font-normal">Edit</span>
+            </Link>
+          ) : (
+            <div className="px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-100 text-xs font-bold text-blue-700 shadow-2xs">
+              Session: {sessionStr}
+            </div>
+          )}
         </div>
       </div>
 
@@ -137,14 +152,14 @@ export function DashboardPage() {
       </div>
 
       {/* ── Middle Row: Charts & Recent Activities ────────────────────────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
         {/* Card 1: Attendance Overview */}
-        <div className="lg:col-span-1">
+        <div className="lg:col-span-1 flex flex-col h-full">
           <AttendanceChart points={attendance?.points} />
         </div>
 
         {/* Card 2: Fee Collection Overview (or Teacher Academic Summary) */}
-        <div className="lg:col-span-1">
+        <div className="lg:col-span-1 flex flex-col h-full">
           {canViewFees ? (
             <FeeDonutChart
               collected={fees?.collected_amount}
@@ -186,25 +201,25 @@ export function DashboardPage() {
         </div>
 
         {/* Card 3: Recent Activities */}
-        <div className="lg:col-span-1">
+        <div className="lg:col-span-1 flex flex-col h-full">
           <RecentActivitiesCard activities={activities} />
         </div>
       </div>
 
       {/* ── Bottom Row: Quick Actions, Upcoming Events, Notifications ─────────── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
         {/* Card 1: Quick Actions */}
-        <div className="lg:col-span-1">
+        <div className="lg:col-span-1 flex flex-col h-full">
           <QuickActionsCard actions={summary?.quick_actions} />
         </div>
 
         {/* Card 2: Upcoming Events */}
-        <div className="lg:col-span-1">
+        <div className="lg:col-span-1 flex flex-col h-full">
           <UpcomingEventsCard events={summary?.upcoming_events} />
         </div>
 
         {/* Card 3: Notifications */}
-        <div className="lg:col-span-1">
+        <div className="lg:col-span-1 flex flex-col h-full">
           <DashboardNotificationsCard />
         </div>
       </div>

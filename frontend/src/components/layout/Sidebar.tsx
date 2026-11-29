@@ -20,9 +20,9 @@ import {
   ChevronRight,
   Calendar,
   X,
-  Award,
 } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
+import { useSchool } from "../../contexts/SchoolContext";
 import type { Permission } from "../../types";
 
 interface SidebarProps {
@@ -164,6 +164,7 @@ const SIDEBAR_ITEMS: NavMenuItem[] = [
 
 function SidebarContent({ onClose }: { onClose?: () => void }) {
   const { hasPermission } = useAuth();
+  const { school } = useSchool();
   const location = useLocation();
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
@@ -177,25 +178,25 @@ function SidebarContent({ onClose }: { onClose?: () => void }) {
 
   return (
     <div className="flex flex-col h-full bg-[#0B1528] text-slate-300">
-      {/* Brand Header with Golden Wreath Logo */}
-      <div className="px-5 py-5 border-b border-white/10 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center text-white shadow-md shadow-amber-500/20 shrink-0">
-            <Award size={22} className="text-navy-950 fill-amber-200 stroke-amber-950" />
+      {/* Brand Header with Golden Crest & Configurable School Info */}
+      <div className="px-4 py-4 border-b border-white/10 flex items-center justify-between shrink-0">
+        <NavLink to="/" onClick={onClose} className="flex items-center gap-3 min-w-0 group">
+          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 flex items-center justify-center text-navy-950 font-black text-sm shadow-md shadow-amber-500/20 shrink-0">
+            {school.logo_text || "SR"}
           </div>
-          <div>
-            <h2 className="text-xs font-black tracking-wider text-white uppercase leading-none">
-              SMART SCHOOL
+          <div className="min-w-0">
+            <h2 className="text-xs font-black tracking-wide text-white uppercase leading-snug truncate" title={school.name}>
+              {school.name || "SMART SCHOOL ERP"}
             </h2>
-            <p className="text-[10px] font-bold tracking-widest text-blue-400 uppercase mt-0.5">
-              ERP SYSTEM
+            <p className="text-[10px] font-bold tracking-widest text-blue-400 uppercase mt-0.5 truncate">
+              {school.code ? `${school.code} · ERP` : "ERP SYSTEM"}
             </p>
           </div>
-        </div>
+        </NavLink>
         {onClose && (
           <button
             onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 md:hidden"
+            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 md:hidden shrink-0 ml-1"
             aria-label="Close sidebar"
           >
             <X size={18} />
@@ -266,15 +267,25 @@ function SidebarContent({ onClose }: { onClose?: () => void }) {
         })}
       </nav>
 
-      {/* Bottom Academic Session Container */}
+      {/* Bottom Academic Session Container (Dynamically bound & navigable) */}
       <div className="p-3 border-t border-white/10 shrink-0">
-        <div className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-white/5 border border-white/10 text-slate-300">
-          <Calendar size={16} className="text-blue-400 shrink-0" />
-          <div className="min-w-0">
+        <NavLink
+          to="/settings"
+          onClick={onClose}
+          className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 transition-colors group"
+          title="Click to configure Academic Sessions in School Settings"
+        >
+          <Calendar size={16} className="text-blue-400 group-hover:text-blue-300 shrink-0" />
+          <div className="min-w-0 flex-1">
             <p className="text-[10px] text-slate-400 uppercase font-semibold leading-none">Academic Session</p>
-            <p className="text-xs font-bold text-white leading-none mt-1">2025-26</p>
+            <p className="text-xs font-bold text-white leading-none mt-1 truncate">
+              {school.current_session || "2025-26"}
+            </p>
           </div>
-        </div>
+          <span className="text-[10px] text-blue-400 opacity-0 group-hover:opacity-100 transition-opacity font-bold">
+            Edit
+          </span>
+        </NavLink>
       </div>
     </div>
   );

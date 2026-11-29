@@ -51,7 +51,7 @@ export function KPICard({ data }: KPICardProps) {
   };
 
   return (
-    <div className="bg-white rounded-2xl p-5 border border-surface-200/90 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden flex flex-col justify-between">
+    <div className="bg-white rounded-2xl p-5 border border-surface-200/90 shadow-sm hover:shadow-md transition-shadow relative overflow-hidden flex flex-col justify-between h-full">
       <div className="flex items-start justify-between">
         <div className={`p-3 rounded-2xl ${style.bg} shrink-0`}>
           {getIcon()}

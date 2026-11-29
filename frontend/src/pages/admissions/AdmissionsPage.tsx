@@ -17,6 +17,7 @@ import {
   Building,
 } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
+import { useSchool } from "../../contexts/SchoolContext";
 import { useToast } from "../../components/ui/Toast";
 import { Spinner } from "../../components/ui/Spinner";
 import { admissionApi } from "../../services/api";
@@ -33,6 +34,7 @@ const CLASSES = [
 
 export function AdmissionsPage() {
   const { hasPermission } = useAuth();
+  const { school } = useSchool();
   const { success, error, info } = useToast();
 
   const [activeTab, setActiveTab] = useState<"overview" | "enquiries" | "applications" | "review">("overview");
@@ -63,7 +65,7 @@ export function AdmissionsPage() {
     date_of_birth: "2018-05-15",
     gender: "Male",
     interested_class: "Class 1",
-    academic_session: "2025-26",
+    academic_session: school.current_session || "2025-26",
     contact_number: "",
     father_name: "",
     mother_name: "",
@@ -81,7 +83,7 @@ export function AdmissionsPage() {
     nationality: "Indian",
     category: "General",
     requested_class: "Class 1",
-    academic_session: "2025-26",
+    academic_session: school.current_session || "2025-26",
     contact_number: "",
     father_name: "",
     mother_name: "",
@@ -156,7 +158,7 @@ export function AdmissionsPage() {
         date_of_birth: "2018-05-15",
         gender: "Male",
         interested_class: "Class 1",
-        academic_session: "2025-26",
+        academic_session: school.current_session || "2025-26",
         contact_number: "",
         father_name: "",
         mother_name: "",
@@ -320,7 +322,7 @@ export function AdmissionsPage() {
             Student Admission & Enquiries
           </h1>
           <p className="text-xs sm:text-sm text-navy-500 font-medium mt-1">
-            Shaheed Rajpal DAV Public School · Dayanand Vihar · Academic Session 2025-26
+            {school.name} · {school.affiliation || "CBSE Affiliated"} · Academic Session {school.current_session}
           </p>
         </div>
 
@@ -908,7 +910,7 @@ export function AdmissionsPage() {
                   type="text"
                   value={newEnquiry.student_name}
                   onChange={(e) => setNewEnquiry({ ...newEnquiry, student_name: e.target.value })}
-                  placeholder="e.g. Aarav Sharma"
+                  placeholder="e.g. [DEMO] Pupil Alpha (Fictional Sample)"
                   className="w-full px-3 py-2 rounded-xl border border-surface-300 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>

@@ -13,6 +13,8 @@ import type {
   AdmissionApplication,
   AdmissionDocument,
   AdmissionDashboardSummary,
+  SchoolSettings,
+  AcademicSession,
 } from "../types";
 
 const BASE_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
@@ -213,6 +215,27 @@ export const admissionApi = {
     request<AdmissionApplication>(`/api/admissions/applications/${appId}/request-correction`, {
       method: "POST",
       body: JSON.stringify({ reason }),
+    }),
+};
+
+// ── School Settings & Sessions ───────────────────────────────────────────────
+
+export const settingsApi = {
+  getSchool: (): Promise<SchoolSettings> => request<SchoolSettings>("/api/settings/school"),
+  updateSchool: (data: Partial<SchoolSettings>): Promise<SchoolSettings> =>
+    request<SchoolSettings>("/api/settings/school", {
+      method: "PUT",
+      body: JSON.stringify(data),
+    }),
+  listSessions: (): Promise<AcademicSession[]> => request<AcademicSession[]>("/api/settings/sessions"),
+  createSession: (data: { name: string; start_date?: string; end_date?: string; is_current?: boolean }): Promise<AcademicSession> =>
+    request<AcademicSession>("/api/settings/sessions", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+  setActiveSession: (sessionId: number): Promise<SchoolSettings> =>
+    request<SchoolSettings>(`/api/settings/sessions/${sessionId}/set-current`, {
+      method: "PUT",
     }),
 };
 

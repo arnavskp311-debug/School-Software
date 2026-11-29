@@ -13,15 +13,19 @@ from app.core.database import Base
 
 
 class School(Base):
-    """Represents the school itself (supports multi-campus later)."""
+    """Represents the school configuration."""
 
     __tablename__ = "schools"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    name: Mapped[str] = mapped_column(String(255), nullable=False)
-    address: Mapped[str | None] = mapped_column(Text, nullable=True)
-    phone: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False, default="Shaheed Rajpal DAV Public School")
+    code: Mapped[str | None] = mapped_column(String(50), nullable=True, default="DL-004")
+    logo_text: Mapped[str | None] = mapped_column(String(10), nullable=True, default="SR")
+    logo_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    address: Mapped[str | None] = mapped_column(Text, nullable=True, default="Dayanand Vihar, Delhi - 110092")
+    phone: Mapped[str | None] = mapped_column(String(50), nullable=True, default="+91 11 2237 0367")
+    email: Mapped[str | None] = mapped_column(String(255), nullable=True, default="contact@srdav.edu.in")
+    affiliation: Mapped[str | None] = mapped_column(String(100), nullable=True, default="CBSE Affiliated")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime, default=datetime.utcnow, nullable=False

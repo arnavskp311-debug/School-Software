@@ -259,3 +259,27 @@ export interface AdmissionDashboardSummary {
   recent_enquiries: Enquiry[];
   recent_applications: AdmissionApplication[];
 }
+
+// ── School Settings & Academic Session Types ────────────────────────────────
+export interface AcademicSession {
+  id: number;
+  school_id: number;
+  name: string;
+  start_date?: string;
+  end_date?: string;
+  is_current: boolean;
+}
+
+export interface SchoolSettings {
+  id: number;
+  name: string;
+  code?: string;
+  logo_text?: string;
+  logo_url?: string;
+  address?: string;
+  phone?: string;
+  email?: string;
+  affiliation?: string;
+  current_session: string;
+  available_sessions: AcademicSession[];
+}

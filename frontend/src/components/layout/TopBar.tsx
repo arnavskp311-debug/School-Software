@@ -1,7 +1,7 @@
 // Top navigation bar with Global Search, Notifications, Profile, and Mobile Toggle
 
 import { useState } from "react";
-import { Menu, Search, LogOut, ChevronDown, User as UserIcon } from "lucide-react";
+import { Menu, Search, LogOut, ChevronDown, User as UserIcon, School } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { useToast } from "../ui/Toast";
@@ -14,7 +14,7 @@ interface TopBarProps {
 }
 
 export function TopBar({ onMenuClick }: TopBarProps) {
-  const { user, logout } = useAuth();
+  const { user, logout, hasPermission } = useAuth();
   const { success } = useToast();
   const navigate = useNavigate();
   const [profileOpen, setProfileOpen] = useState(false);
@@ -116,6 +116,14 @@ export function TopBar({ onMenuClick }: TopBarProps) {
                   >
                     <UserIcon size={14} className="text-navy-400" /> My Profile & Permissions
                   </button>
+                  {hasPermission("settings.view") && (
+                    <button
+                      className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs text-navy-700 hover:bg-surface-50 transition-colors border-t border-surface-100/60"
+                      onClick={() => { setProfileOpen(false); navigate("/settings"); }}
+                    >
+                      <School size={14} className="text-navy-400" /> School Settings & Sessions
+                    </button>
+                  )}
                   <button
                     className="w-full flex items-center gap-2.5 px-4 py-2.5 text-xs text-rose-600 hover:bg-rose-50 transition-colors border-t border-surface-100"
                     onClick={handleLogout}

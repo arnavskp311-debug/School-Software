@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.models.user import User
 from app.permissions.roles import Role
+from app.services import school_service
 from app.schemas.dashboard import (
     KPICardData,
     AttendancePoint,
@@ -23,7 +24,7 @@ def get_dashboard_summary(user: User, db: Session) -> DashboardSummaryResponse:
     """Generate role-based KPI summary for the current user."""
     today = datetime.now()
     formatted_date = today.strftime("%A, %B %d, %Y")
-    session_str = "2025-26"
+    session_str = school_service.get_current_session_name(db)
     welcome_name = user.full_name or user.username
 
     # Count real users from DB if available
@@ -340,40 +341,40 @@ def get_fee_overview(user: User, period: str = "month") -> FeeCollectionResponse
 
 
 def get_recent_activities(user: User, limit: int = 10) -> List[ActivityItem]:
-    """Return role-filtered recent audit & activity log entries."""
+    """Return role-filtered recent audit & activity log entries with explicit demo labels."""
     activities = [
         ActivityItem(
-            id="act-1",
-            title="New admission recorded",
-            description="Enrolment confirmed for Aayush Sharma (Class 1-A)",
-            actor="Admin",
+            id="act-demo-1",
+            title="[DEMO] New admission recorded",
+            description="Demo Record · Enrolment confirmed for Demo Pupil Alpha (Class 1-A)",
+            actor="System Demo",
             time_ago="2 hours ago",
             category="admission",
             type="success",
         ),
         ActivityItem(
-            id="act-2",
-            title="Fee receipt generated",
-            description="Fee receipt #16255 generated for Roll No. 2025-008",
-            actor="Accountant",
+            id="act-demo-2",
+            title="[DEMO] Fee receipt generated",
+            description="Demo Record · Fee receipt #DEMO-16255 generated for Roll No. DEMO-2025-008",
+            actor="System Demo",
             time_ago="3 hours ago",
             category="fee",
             type="primary",
         ),
         ActivityItem(
-            id="act-3",
-            title="New notice published",
-            description="'Summer Vacation Schedule & Holiday Homework' published to parents",
-            actor="Principal",
+            id="act-demo-3",
+            title="[DEMO] New notice published",
+            description="Demo Record · 'Sample School Notice' published to demonstration portal",
+            actor="System Demo",
             time_ago="4 hours ago",
             category="notice",
             type="info",
         ),
         ActivityItem(
-            id="act-4",
-            title="Attendance marked",
-            description="Daily morning attendance marked for Class 10-A (42/45 present)",
-            actor="Class Teacher",
+            id="act-demo-4",
+            title="[DEMO] Attendance marked",
+            description="Demo Record · Daily morning attendance marked for Class 10-A (Sample Overview)",
+            actor="System Demo",
             time_ago="5 hours ago",
             category="attendance",
             type="warning",

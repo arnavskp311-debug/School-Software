@@ -50,7 +50,7 @@ export function QuickActionsCard({ actions }: QuickActionsCardProps) {
   };
 
   return (
-    <div className="bg-white rounded-2xl p-5 border border-surface-200/90 shadow-sm flex flex-col justify-between">
+    <div className="bg-white rounded-2xl p-5 border border-surface-200/90 shadow-sm flex flex-col justify-between h-full">
       {/* Header */}
       <div className="flex items-center gap-2 mb-4">
         <Zap size={18} className="text-amber-500 fill-amber-500" />

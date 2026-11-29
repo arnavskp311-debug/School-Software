@@ -172,30 +172,42 @@ export function LoginPage() {
             </Button>
           </form>
 
-          {/* Dev hint */}
+          {/* Dev accounts quick filler */}
           {import.meta.env.DEV && (
             <div className="mt-6 pt-5 border-t border-surface-200">
-              <p className="text-xs font-semibold text-navy-500 uppercase tracking-wide mb-2">
-                Dev accounts (local only)
+              <p className="text-xs font-bold text-navy-600 uppercase tracking-wide mb-2 flex items-center justify-between">
+                <span>Dev Accounts (Local Development)</span>
+                <span className="text-[10px] text-blue-600 font-normal">Click to fill</span>
               </p>
-              <div className="grid grid-cols-2 gap-1.5 text-xs text-navy-600">
+              <div className="grid grid-cols-2 gap-2 text-xs">
                 {[
-                  ["superadmin", "Admin@12345"],
-                  ["principal", "Principal@12345"],
-                  ["teacher", "Teacher@12345"],
-                  ["accountant", "Account@12345"],
-                ].map(([u, p]) => (
+                  ["superadmin", "Admin@12345", "Super Admin"],
+                  ["principal", "Principal@12345", "Principal"],
+                  ["teacher", "Teacher@12345", "Teacher"],
+                  ["accountant", "Account@12345", "Accountant"],
+                ].map(([u, p, label]) => (
                   <button
                     key={u}
                     type="button"
-                    onClick={() => { setUsername(u); setPassword(p); setLoginError(null); }}
-                    className="text-left px-2 py-1.5 rounded-md bg-surface-100 hover:bg-surface-200 transition-colors font-mono"
+                    onClick={() => {
+                      setUsername(u);
+                      setPassword(p);
+                      setLoginError(null);
+                      setFieldErrors({});
+                    }}
+                    className="text-left p-2 rounded-xl bg-surface-50 hover:bg-blue-50/80 border border-surface-200/90 hover:border-blue-300 transition-all group"
                   >
-                    {u}
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-navy-900 group-hover:text-blue-700 text-xs">{u}</span>
+                      <span className="text-[10px] text-navy-400 group-hover:text-blue-500 font-medium">{label}</span>
+                    </div>
+                    <p className="text-[10px] text-navy-500 font-mono mt-0.5 truncate">{p}</p>
                   </button>
                 ))}
               </div>
-              <p className="text-[10px] text-navy-400 mt-2">Click to auto-fill. Run <code>seed_dev_users.py</code> first.</p>
+              <p className="text-[11px] text-navy-400 mt-2.5 text-center">
+                Default password for all accounts: <code>Role@12345</code> (Capitalized role name)
+              </p>
             </div>
           )}
         </div>

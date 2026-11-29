@@ -2,6 +2,7 @@
 
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "./contexts/AuthContext";
+import { SchoolProvider } from "./contexts/SchoolContext";
 import { ToastProvider } from "./components/ui/Toast";
 import { ProtectedRoute } from "./components/routing/ProtectedRoute";
 import { AppLayout } from "./components/layout/AppLayout";
@@ -11,6 +12,7 @@ import { Forbidden } from "./pages/Forbidden";
 import { ProfilePage } from "./pages/ProfilePage";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
 import { AdmissionsPage } from "./pages/admissions/AdmissionsPage";
+import { SchoolSettingsPage } from "./pages/settings/SchoolSettingsPage";
 import "./styles/index.css";
 
 export default function App() {
@@ -18,7 +20,8 @@ export default function App() {
     <BrowserRouter>
       <ToastProvider>
         <AuthProvider>
-          <Routes>
+          <SchoolProvider>
+            <Routes>
             {/* Public routes */}
             <Route path="/login" element={<LoginPage />} />
             <Route path="/403" element={<Forbidden />} />
@@ -84,7 +87,8 @@ export default function App() {
                 </Route>
 
                 <Route element={<ProtectedRoute requiredPermission="settings.view" />}>
-                  <Route path="/settings" element={<PlaceholderPage />} />
+                  <Route path="/settings" element={<SchoolSettingsPage />} />
+                  <Route path="/settings/*" element={<SchoolSettingsPage />} />
                 </Route>
 
                 <Route element={<ProtectedRoute requiredPermission="users.manage" />}>
@@ -96,8 +100,9 @@ export default function App() {
             {/* Catch-all redirect to Dashboard */}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        </AuthProvider>
-      </ToastProvider>
+        </SchoolProvider>
+      </AuthProvider>
+    </ToastProvider>
     </BrowserRouter>
   );
 }
